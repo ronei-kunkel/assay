@@ -2,7 +2,9 @@
 /dist/
 *.test
 *.out
-coverage.*
+coverage.out
+coverage.html
+*.coverprofile
 
 # assay generated artifacts (bind to a tree; regenerate, do not commit)
 .assay/dynamic-graph.json

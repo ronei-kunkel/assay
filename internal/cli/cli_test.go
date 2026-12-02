@@ -866,3 +866,23 @@ func TestDynamicGraphRefreshAndStaleness(t *testing.T) {
 		t.Fatalf("a stale dynamic graph was used silently:\n%s", errOut)
 	}
 }
+
+// TestNoSourceFileIsIgnored protects against the failure mode where a local
+// build passes and CI fails because .gitignore silently excluded a source file.
+func TestNoSourceFileIsIgnored(t *testing.T) {
+	root := repoRoot(t)
+	out, err := exec.Command("git", "-C", root, "ls-files", "--others", "--ignored", "--exclude-standard").Output()
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		switch strings.ToLower(filepath.Ext(line)) {
+		case ".go", ".py", ".ts", ".tsx", ".js", ".rs", ".java", ".rb", ".php":
+			t.Fatalf("%s is ignored by .gitignore but is source code; it will be missing in CI", line)
+		}
+	}
+}
