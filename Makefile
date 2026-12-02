@@ -14,6 +14,7 @@ fmt:
 
 gate: build
 	./bin/assay contract validate --all --strict
+	./bin/assay gate --all
 
 check: vet test gate
 

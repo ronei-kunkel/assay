@@ -73,8 +73,12 @@ func TestAdvanceToVerifiedRequiresEvidence(t *testing.T) {
 		t.Fatal("reached verified with no evidence bundle")
 	}
 	c.Verification.Evidence = &contract.Evidence{Digest: "sha256:" + "0"}
+	if err := contract.Advance(c, contract.StateVerified); err == nil {
+		t.Fatal("reached verified with evidence but no passing verdict")
+	}
+	c.Verification.Verdict = contract.VerdictPass
 	if err := contract.Advance(c, contract.StateVerified); err != nil {
-		t.Fatalf("verified with evidence: %v", err)
+		t.Fatalf("verified with evidence and a passing verdict: %v", err)
 	}
 }
 

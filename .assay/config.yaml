@@ -8,3 +8,6 @@ binding:
   enforce: true
   scanners:
     - go
+approval:
+  review_seconds_per_item: 10
+  review_floor_seconds: 30

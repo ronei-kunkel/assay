@@ -143,16 +143,46 @@ decisions:
 
 ### 3.7 Verification
 
-Mechanical. Written by `assay verify` (M5).
+Mechanical. Written by `assay verify`.
 
 ```yaml
 verification:
   policy: high
-  coverage: { changed_lines: 0.86 }
+  verdict: pass
+  coverage: { changed_lines: 0.86, source: go test -coverprofile }
   mutation: { scope: changed_lines, score: 0.92, killed: 23, survived: 2, justified: 2 }
-  static: { sast: 0, sca: 0, secrets: 0 }
-  evidence: { bundle: .assay/evidence/<id>.json, digest: "sha256:…", tree: "sha256:…" }
+  checks:
+    - { name: go vet, status: pass }
+    - { name: gofmt, status: pass }
+  evidence: { bundle: .assay/evidence/<id>.json, digest: "sha256:…", tree: "git:…" }
 ```
+
+- `verdict` MUST be `pass` for the contract to reach `verified`; a `fail` is
+  recorded and blocks.
+- `checks[].name` MUST be the tool that ran. Categories that were not executed
+  (SAST, SCA, secrets) MUST NOT appear.
+- `evidence.digest` is the digest of the bundle; `evidence.tree` is the tree the
+  evidence measured.
+
+### 3.8 Waivers
+
+A waiver accepts evidence that was not obtained. It is semantic content.
+
+```yaml
+waivers:
+  - id: W1
+    location: pricing/pricing.go:6
+    reason: "equivalent: totals are integers and the boundary is unreachable here"
+    by: ronei
+    at: 2026-12-02T10:00:00Z
+```
+
+- `location` MUST look like `path/to/file.go:<line>` and covers every surviving
+  mutant on that line.
+- `reason` and `by` are required; a waiver without a reason is rejected.
+- Waivers are part of the semantic digest: adding one invalidates an existing
+  approval.
+- A waiver that matches no surviving mutant is reported as `W_UNUSED_WAIVER`.
 
 ## 4. Approval
 
@@ -187,7 +217,8 @@ where `semantic_projection` is exactly:
   "risk":       { "tier": string, "dimensions": [string] },
   "intent":     { "problem": string, "expected_behavior": [string], "non_goals": [string] },
   "invariants": [ { "id", "criticality", "statement", "rationale" } ],
-  "decisions":  [ { "id", "question", "options", "chosen" } ]
+  "decisions":  [ { "id", "question", "options", "chosen" } ],
+  "waivers":    [ { "id", "location", "reason" } ]
 }
 ```
 
@@ -197,6 +228,8 @@ Rules:
   the file never invalidates an approval.
 - `decisions` are normalised to `id`, `question`, `options`, `chosen`; provenance
   (`answered_by`, `answered_at`) is not hashed.
+- `waivers` are sorted by `location` then `id` and normalised to `id`,
+  `location`, `reason`; `by` and `at` are not hashed.
 - Obligations, surfaces, verification, approval and state are **not** hashed.
 
 The digest MUST be computed by the tool, never by hand.
@@ -258,8 +291,8 @@ it already exists:
 | `draft → in_review` | `approval.ai` present |
 | `in_review → approved` | `approval.ai` and a current `approval.human`; no open decisions |
 | `approved → implementing` | current human approval |
-| `implementing → verified` | current human approval **and** an evidence digest |
-| `verified → reconciled` | evidence digest |
+| `implementing → verified` | current human approval, an evidence digest, and `verification.verdict: pass` |
+| `verified → reconciled` | evidence digest and a passing verdict |
 | `reconciled → merged` | — |
 | any → `in_review` | revokes `approval.human`, keeps `approval.ai` |
 | any → `draft` | clears all approval |
@@ -312,7 +345,12 @@ a digest that does not match its semantic content.
 - No merge gate beyond contract validation.
 - No cryptographic signature on approvals: identity and timestamps are
   self-declared. The digest makes tampering evident, not impossible.
-- Go is the only binding scanner.
+- No cryptographic signature on evidence bundles: the digest is tamper-evident,
+  not tamper-proof. Sigstore is a later milestone.
+- Static checks are only what actually ran (`go vet`, `gofmt`). SAST, SCA and
+  secret scanning are not wired, and are not pretended to be.
+- Go is the only binding scanner, the only impact provider and the only mutation
+  target.
 
 These are M3–M6. Until then the contract is a validated, signed declaration with a
 verified link to tests — not yet a proof of non-regression.

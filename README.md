@@ -216,6 +216,65 @@ aborts the run instead of producing a number that would mean the opposite.
 `--fail-under 0.9` turns the measurement into a check; `--max-mutants` and
 `--timeout` bound the cost, and a truncated sample is declared in the report.
 
+## Evidence and the gate
+
+`assay verify` runs the tier policy and writes a self-contained bundle bound to
+the tree and to the contract's meaning.
+
+```text
+verification · chg-0001-discount · tier high
+
+  tests     pass (1 package(s))
+  coverage  83% (5/6 changed lines)
+  mutation  75% (3 killed, 1 survived, 0 timeout, 0 invalid)
+  checks    go vet pass · gofmt pass
+
+  verdict   FAIL
+  bundle    .assay/evidence/chg-0001-discount.json (sha256:b65117e3…)
+
+  error   E_MUTATION_SCORE      mutation score 75% is below the required 90% (3/4 killed)
+  error   E_UNWAIVED_SURVIVOR   mutant survived at pricing/pricing.go:6 (> → >=) and no waiver accepts it
+```
+
+That block is not hypothetical: the high tier caught an untested boundary.
+
+The policy is declarative and per tier:
+
+| Tier | Requires |
+|---|---|
+| `low` | approved contract, selected tests pass, approval still current |
+| `medium` | + changed-line coverage ≥ 70%, mutation score ≥ 70%, `go vet` |
+| `high` | + coverage ≥ 80%, mutation ≥ 90%, `gofmt`, every survivor waived, no widened selection |
+
+`assay gate` judges only contracts that claim readiness. A draft is `pending`,
+never `BLOCK` — a gate that blocks drafts teaches people to ignore it.
+
+```text
+$ assay gate --all
+
+  chg-0001-discount   approved   BLOCK
+      error E_MUTATION_SCORE     mutation score 75% is below the required 90%
+      error E_UNWAIVED_SURVIVOR  mutant survived at pricing/pricing.go:6 (> → >=)
+```
+
+A surviving mutant can be accepted, but only explicitly and by a person:
+
+```sh
+assay contract waive --at pricing/pricing.go:6 \
+  --reason "equivalent: totals are integers and the boundary is unreachable here" \
+  --by ronei
+```
+
+Waiving is semantic content, so it invalidates the approval until it is renewed.
+
+`assay evidence verify <bundle>` recomputes the digest and rechecks the binding
+without running anything — evidence can be audited from a CI artifact.
+
+The bundle deliberately excludes `.assay/` and the contract file from its tree
+fingerprint: writing evidence must not invalidate the evidence. It binds the
+contract by **semantic digest**, so mechanical changes (`state`, `verification`)
+are allowed while any change in meaning breaks the binding.
+
 ## Commands
 
 | Command | Purpose |
@@ -232,6 +291,9 @@ aborts the run instead of producing a number that would mean the opposite.
 | `assay contract state --to` | Guarded lifecycle transitions |
 | `assay select` | Fail-closed test selection from the package graph |
 | `assay mutate` | Diff-scoped mutation score for the changed lines |
+| `assay verify` | Run the tier policy and write a hash-bound evidence bundle |
+| `assay gate` | Judge approved contracts against their evidence |
+| `assay evidence verify` | Recompute a bundle's digest and bindings |
 | `assay schema` | Print the JSON Schema |
 
 Exit codes: `0` ok, `1` findings, `2` usage error.
@@ -277,11 +339,14 @@ narrower and checkable:
 8. **Sensitivity is measured, not assumed.** Mutation faults are injected on the
    changed lines and the selected tests are checked for noticing them. The result
    is a number with a list of survivors, not a claim.
+9. **Evidence is bound and tamper-evident.** A bundle carries a digest over its
+   own content, the contract's semantic digest, and a fingerprint of the tree it
+   measured. Editing the evidence, the meaning, or the code breaks the binding.
 
-What is still ahead (tracked in the roadmap): recording the evidence in the
-contract, tier policy, signed bundles and the CI gate. Until those land, `assay`
-validates, approves, diffs, selects and measures — the numbers are real, but they
-are not yet bound to the tree under review.
+What is still ahead (tracked in the roadmap): `next --json` as the state machine
+API, coverage-based dynamic edges, and cryptographic signatures on bundles.
+Until then the chain is tamper-evident but not tamper-proof: the digest is not a
+signature.
 
 ## Roadmap
 
@@ -291,8 +356,8 @@ are not yet bound to the tree under review.
 | M2 — cooperative approval, decision queue, state machine | done |
 | M3 — impact graph and fail-closed test selection | done |
 | M4 — diff-scoped mutation testing | done |
-| M5 — evidence bundle, tier policy, contract gate | next |
-| M6 — coverage edges, `next --json`, CI gate | planned |
+| M5 — evidence bundle, tier policy, contract gate | done |
+| M6 — `next --json`, coverage edges, CI gate | next |
 
 ## Development
 

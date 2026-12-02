@@ -39,4 +39,6 @@ jobs:
 
       # The repository imposes its own gate on itself.
       - name: assay gate
-        run: ./bin/assay contract validate --all --strict
+        run: |
+          ./bin/assay contract validate --all --strict
+          ./bin/assay gate --all

@@ -74,3 +74,27 @@ func TestMustInvariantMustBeAffirmed(t *testing.T) {
 		t.Fatalf("expected E_MUST_NOT_AFFIRMED, got %+v", rep.Findings)
 	}
 }
+
+// assay:obligation M5-O7
+func TestWaiverRequiresReason(t *testing.T) {
+	c := base()
+	c.Waivers = []contract.Waiver{{ID: "W1", Location: "pkg/p.go:7", By: "ronei"}}
+	rep := validate(c)
+	if !hasCode(rep, "E_WAIVER_REASON_EMPTY") {
+		t.Fatalf("a waiver without a reason was accepted: %+v", rep.Findings)
+	}
+
+	c.Waivers[0].Reason = "equivalent: guarded by an earlier check"
+	if rep := validate(c); hasCode(rep, "E_WAIVER_REASON_EMPTY") {
+		t.Fatalf("a justified waiver was rejected: %+v", rep.Findings)
+	}
+
+	// Waiving evidence is a judgement, so it must cost the signature.
+	approved := approved()
+	approved.Waivers = []contract.Waiver{{
+		ID: "W1", Location: "pkg/p.go:7", Reason: "equivalent", By: "ronei",
+	}}
+	if approved.ApprovalIsCurrent() {
+		t.Fatal("adding a waiver did not invalidate the approval")
+	}
+}

@@ -6,10 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/ronei-kunkel/assay/internal/impact"
@@ -62,54 +59,11 @@ func (a *app) cmdMutate(args []string) int {
 		return ExitFindings
 	}
 
-	type target struct {
-		rel   string
-		abs   string
-		scope mutation.Scope
+	mutants, sources, generated, err := collectMutants(root, *base, changed)
+	if err != nil {
+		fmt.Fprintf(a.err, "assay mutate: %v\n", err)
+		return ExitFindings
 	}
-	var targets []target
-	for _, abs := range changed {
-		if !strings.HasSuffix(abs, ".go") || strings.HasSuffix(abs, "_test.go") {
-			continue
-		}
-		if _, err := os.Stat(abs); err != nil {
-			continue // deleted: nothing left to mutate
-		}
-		rel := relTo(root, abs)
-		scope, err := changedScope(root, *base, rel)
-		if err != nil {
-			fmt.Fprintf(a.err, "assay mutate: %v\n", err)
-			return ExitFindings
-		}
-		targets = append(targets, target{rel: rel, abs: abs, scope: scope})
-	}
-	sort.Slice(targets, func(i, j int) bool { return targets[i].rel < targets[j].rel })
-
-	if len(targets) == 0 {
-		fmt.Fprintln(a.out, "no mutable Go files in the changeset")
-		return ExitOK
-	}
-
-	sources := map[string][]byte{}
-	var mutants []mutation.Mutant
-	generated := 0
-	for _, t := range targets {
-		src, err := os.ReadFile(t.abs)
-		if err != nil {
-			fmt.Fprintf(a.err, "assay mutate: %v\n", err)
-			return ExitFindings
-		}
-		sources[t.rel] = src
-
-		found, err := mutation.Generate(t.rel, src, t.scope)
-		if err != nil {
-			fmt.Fprintf(a.err, "assay mutate: %v\n", err)
-			return ExitFindings
-		}
-		generated += len(found)
-		mutants = append(mutants, found...)
-	}
-
 	if len(mutants) == 0 {
 		fmt.Fprintln(a.out, "no mutable expression on the changed lines")
 		return ExitOK
@@ -184,18 +138,4 @@ func (a *app) printMutation(rep *mutation.Report) {
 			}
 		}
 	}
-}
-
-// changedScope returns the new-side lines a file changed, or all lines for a
-// file that did not exist at the base.
-func changedScope(root, base, rel string) (mutation.Scope, error) {
-	out, err := exec.Command("git", "-C", root, "diff", "-U0", "--no-color", "--no-renames", base, "--", rel).Output()
-	if err != nil {
-		return mutation.Scope{}, fmt.Errorf("git diff %s: %w", rel, err)
-	}
-	lines := mutation.ParseDiffHunks(string(out))
-	if len(lines) == 0 {
-		return mutation.Scope{All: true}, nil
-	}
-	return mutation.Scope{Lines: lines}, nil
 }

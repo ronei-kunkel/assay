@@ -184,6 +184,26 @@
         }
       }
     },
+    "waivers": {
+      "type": "array",
+      "description": "SEMANTIC. Human acceptance of evidence that was not obtained.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "location", "reason", "by"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$" },
+          "location": {
+            "type": "string",
+            "pattern": "^[^:\\s]+:\\d+$",
+            "description": "path/to/file.go:42 — covers every surviving mutant on that line."
+          },
+          "reason": { "type": "string", "minLength": 1 },
+          "by": { "type": "string", "minLength": 1 },
+          "at": { "type": "string" }
+        }
+      }
+    },
     "observability": {
       "type": "object",
       "additionalProperties": false,
@@ -207,6 +227,7 @@
       "description": "MECHANICAL. Machine-produced evidence, rechecked by `assay evidence verify`.",
       "properties": {
         "policy": { "type": "string", "enum": ["low", "medium", "high"] },
+        "verdict": { "type": "string", "enum": ["pass", "fail"] },
         "coverage": {
           "type": "object",
           "additionalProperties": false,
@@ -230,13 +251,18 @@
             "comparator": { "type": "string" }
           }
         },
-        "static": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "sast": { "type": "integer", "minimum": 0 },
-            "sca": { "type": "integer", "minimum": 0 },
-            "secrets": { "type": "integer", "minimum": 0 }
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "status"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "status": { "type": "string", "enum": ["pass", "fail", "skipped"] },
+              "findings": { "type": "integer", "minimum": 0 },
+              "detail": { "type": "string" }
+            }
           }
         },
         "evidence": {

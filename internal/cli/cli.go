@@ -60,6 +60,12 @@ func Run(args []string, out, errOut io.Writer) int {
 		return a.cmdSelect(args[1:])
 	case "mutate":
 		return a.cmdMutate(args[1:])
+	case "verify":
+		return a.cmdVerify(args[1:])
+	case "gate":
+		return a.cmdGate(args[1:])
+	case "evidence":
+		return a.cmdEvidence(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay: unknown command %q\n\n", args[0])
 		a.usage(a.err)
@@ -135,17 +141,26 @@ cooperative approval:
   assay contract ai-attest --actor <harness/model@rev> [--attestation text]
   assay contract approve --actor <human> --all-must
   assay contract state --to <state> [--reason text]
+  assay contract waive --at file:line --reason "..." --by <human>
 
-impact:
+evidence:
   assay select [--base <ref>] [--json|--md|--run-regex] [--dir <module>]
       fail-closed test selection: anything the graph cannot account for widens
       the selection to the whole module suite
 
-evidence:
   assay mutate [--base <ref>] [--max-mutants N] [--timeout 60s]
                [--fail-under 0.9] [--json|--md]
       inject faults on the changed lines and measure whether the selected tests
       notice; mutants are applied with go test -overlay, never to the worktree
+
+  assay verify [path] [--base <ref>] [--json]
+      run the tier policy and write a hash-bound evidence bundle
+
+  assay gate [--all] [--json]
+      judge approved contracts against their evidence; drafts are pending
+
+  assay evidence verify <bundle> [--contract <path>] [--current]
+      recompute a bundle's digest and its binding to the contract and tree
 
   assay schema [--out <path>]
   assay version
@@ -176,6 +191,8 @@ func (a *app) cmdContract(args []string) int {
 		return a.cmdContractApprove(args[1:])
 	case "state":
 		return a.cmdContractState(args[1:])
+	case "waive":
+		return a.cmdContractWaive(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay contract: unknown subcommand %q\n", args[0])
 		return ExitUsage

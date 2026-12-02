@@ -516,3 +516,172 @@ func TestBaselineFailureAbortsMutation(t *testing.T) {
 		t.Fatalf("refusal did not name the baseline:\n%s", errOut)
 	}
 }
+
+const evidenceContract = `apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-evidence
+title: "evidence end to end"
+state: draft
+risk:
+  tier: low
+intent:
+  problem: "a change that needs evidence"
+  expected_behavior:
+    - "double returns twice the input"
+  non_goals:
+    - "nothing else"
+invariants:
+  - id: I1
+    criticality: must
+    statement: "double is twice the input"
+obligations:
+  - id: O1
+    invariant: I1
+    level: unit
+    scenario: "double(2) is 4"
+`
+
+const initialSource = `package pkg
+
+func Add(a, b int) int { return a + b }
+`
+
+const changedSource = `package pkg
+
+func Add(a, b int) int { return a + b }
+
+func Double(x int) int { return x * 2 }
+`
+
+const changedTests = `package pkg
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	if Add(1, 2) != 3 {
+		t.Fatal("bad")
+	}
+}
+
+// assay:obligation O1
+func TestDouble(t *testing.T) {
+	if Double(2) != 4 {
+		t.Fatal("bad")
+	}
+}
+`
+
+// assay:obligation M5-O3, M5-O8
+func TestVerificationFlowEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	write := writeTree(t, dir)
+	write("go.mod", "module example.com/m\n\ngo 1.26\n")
+	write("pkg/p.go", initialSource)
+	write("pkg/p_test.go", "package pkg\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n")
+	gitDo(t, dir, "init", "-q", "-b", "main")
+	gitDo(t, dir, "add", "-A")
+	gitDo(t, dir, "commit", "-q", "-m", "base")
+
+	write("pkg/p.go", changedSource)
+	write("pkg/p_test.go", changedTests)
+	write("changes/chg-evidence.yaml", evidenceContract)
+
+	if code, out, errOut := run(t, dir, "contract", "validate", "--all", "--strict"); code != 0 {
+		t.Fatalf("contract invalid: %s %s", out, errOut)
+	}
+	if code, out, errOut := run(t, dir, "contract", "ai-attest", "changes/chg-evidence.yaml", "--actor", "test/ai"); code != 0 {
+		t.Fatalf("attest: %s %s", out, errOut)
+	}
+	if code, out, errOut := run(t, dir, "contract", "approve", "changes/chg-evidence.yaml", "--actor", "ronei", "--all-must"); code != 0 {
+		t.Fatalf("approve: %s %s", out, errOut)
+	}
+
+	gitDo(t, dir, "add", "-A")
+	gitDo(t, dir, "commit", "-q", "-m", "change")
+
+	code, out, errOut := run(t, dir, "verify", "changes/chg-evidence.yaml", "--base", "HEAD~1")
+	if code != 0 {
+		t.Fatalf("verify failed (%d):\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "PASS") {
+		t.Fatalf("verdict was not pass:\n%s", out)
+	}
+
+	c, err := contract.Load(filepath.Join(dir, "changes", "chg-evidence.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Verification.Verdict != contract.VerdictPass {
+		t.Fatalf("verdict %q not recorded", c.Verification.Verdict)
+	}
+	if c.Verification.Evidence == nil || c.Verification.Evidence.Digest == "" {
+		t.Fatal("evidence digest not recorded in the contract")
+	}
+	if c.Verification.Coverage == nil || c.Verification.Coverage.ChangedLines <= 0 {
+		t.Fatalf("coverage not recorded: %+v", c.Verification.Coverage)
+	}
+
+	if code, out, _ := run(t, dir, "gate", "--all"); code != 0 || !strings.Contains(out, "PASS") {
+		t.Fatalf("gate did not pass (%d):\n%s", code, out)
+	}
+
+	// The code moved after verification: the evidence is stale.
+	write("pkg/p.go", changedSource+"\nfunc Triple(x int) int { return x * 3 }\n")
+	code, out, _ = run(t, dir, "gate", "--all")
+	if code != cli.ExitFindings || !strings.Contains(out, "E_EVIDENCE_STALE") {
+		t.Fatalf("stale evidence did not block (%d):\n%s", code, out)
+	}
+	write("pkg/p.go", changedSource)
+	if code, out, _ := run(t, dir, "gate", "--all"); code != 0 {
+		t.Fatalf("restoring the tree did not restore the gate (%d):\n%s", code, out)
+	}
+
+	if code, out, errOut := run(t, dir, "contract", "state", "changes/chg-evidence.yaml", "--to", "implementing"); code != 0 {
+		t.Fatalf("state implementing: %s %s", out, errOut)
+	}
+	if code, out, errOut := run(t, dir, "contract", "state", "changes/chg-evidence.yaml", "--to", "verified"); code != 0 {
+		t.Fatalf("state verified: %s %s", out, errOut)
+	}
+
+	// Tampering with the bundle must be detected, not trusted.
+	bundleRel := filepath.Join(".assay", "evidence", "chg-evidence.json")
+	raw, err := os.ReadFile(filepath.Join(dir, bundleRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := strings.Replace(string(raw), `"passed": true`, `"passed": false`, 1)
+	if tampered == string(raw) {
+		t.Fatal("tamper did not change the bundle")
+	}
+	if err := os.WriteFile(filepath.Join(dir, bundleRel), []byte(tampered), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, out, _ := run(t, dir, "evidence", "verify", bundleRel); code != cli.ExitFindings {
+		t.Fatalf("a tampered bundle verified:\n%s", out)
+	}
+	if code, out, _ := run(t, dir, "gate", "--all"); code != cli.ExitFindings || !strings.Contains(out, "E_BUNDLE_TAMPERED") {
+		t.Fatalf("gate ignored a tampered bundle (%d):\n%s", code, out)
+	}
+}
+
+// assay:obligation M5-O9
+func TestGatePendingIsNotBlocked(t *testing.T) {
+	dir := t.TempDir()
+	write := writeTree(t, dir)
+	write("go.mod", "module example.com/m\n\ngo 1.26\n")
+	write("pkg/p.go", initialSource)
+	write("pkg/p_test.go", "package pkg\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {}\n")
+	write("changes/chg-evidence.yaml", evidenceContract)
+	gitDo(t, dir, "init", "-q", "-b", "main")
+	gitDo(t, dir, "add", "-A")
+	gitDo(t, dir, "commit", "-q", "-m", "draft")
+
+	code, out, errOut := run(t, dir, "gate", "--all")
+	if code != 0 {
+		t.Fatalf("a draft contract blocked the gate (%d):\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "pending") {
+		t.Fatalf("draft was not reported as pending:\n%s", out)
+	}
+}

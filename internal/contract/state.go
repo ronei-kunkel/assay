@@ -105,6 +105,10 @@ func Advance(c *Contract, to State) error {
 			return &TransitionError{From: c.State, To: to,
 				Reason: "no evidence bundle recorded; a verified state cannot be claimed without evidence"}
 		}
+		if c.Verification.Verdict != VerdictPass {
+			return &TransitionError{From: c.State, To: to,
+				Reason: "the recorded evidence did not pass the tier policy"}
+		}
 	}
 
 	switch to {

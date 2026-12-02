@@ -1,0 +1,19 @@
+# assay tier policy: what evidence each risk tier must produce
+apiVersion: assay.dev/v1alpha1
+kind: Policy
+tiers:
+  high:
+    coverage_min: 0.8
+    mutation_min: 0.9
+    require_checks:
+      - go vet
+      - gofmt
+    require_waivers: true
+    forbid_widened: true
+  low:
+    coverage_min: 0
+  medium:
+    coverage_min: 0.7
+    mutation_min: 0.7
+    require_checks:
+      - go vet

@@ -1,0 +1,94 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0005-assay-m5-evidence-gate
+title: "Hash-bound evidence, tier policy and the gate"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [correctness, release-safety]
+intent:
+  problem: >-
+    Números de cobertura e mutação só valem se estiverem presos ao código que foi
+    medido e ao contrato que eles sustentam. Sem isso, um relatório verde pode
+    descrever uma árvore que não existe mais, e um contrato pode afirmar um
+    veredito que ninguém pode reproduzir.
+  expected_behavior:
+    - "`assay verify` executa a política do tier, grava um bundle com digest e vincula a evidência ao contrato e ao estado da árvore."
+    - "`assay evidence verify` recomputa o digest do bundle e detecta qualquer adulteração."
+    - "A evidência fica obsoleta quando o código muda, e o gate recusa em vez de aceitar um número antigo."
+    - "A política por tier decide com cobertura e mutação medidas; mutantes inválidos ficam fora da conta."
+    - "No tier high, cada sobrevivente precisa de um waiver humano com motivo, e o waiver invalida a aprovação até nova assinatura."
+    - "O gate distingue contrato pendente (não aprovado) de contrato bloqueado (aprovado sem evidência válida)."
+    - "O estado verified exige evidência com veredito pass, nunca apenas a existência de um arquivo."
+  non_goals:
+    - "Não executa SAST/SCA/secrets; os checks são nomeados pelo que realmente rodam (go vet, gofmt)."
+    - "Não assina criptograficamente o bundle; o vínculo é por digest (sigstore fica para depois)."
+    - "Não implementa cobertura de dependências além dos pacotes selecionados."
+surfaces:
+  components: [evidence, policy, cli, contract]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "A evidência é autossuficiente e detecta adulteração: o digest recomputado tem que bater com o gravado."
+    rationale: "Um bundle editável não é evidência, é opinião."
+  - id: I2
+    criticality: must
+    statement: "A evidência é vinculada ao estado da árvore e ao significado do contrato; qualquer mudança posterior a torna obsoleta."
+    rationale: "Prova de um estado que não existe mais não prova nada."
+  - id: I3
+    criticality: must
+    statement: "A política decide por números medidos, e mutantes inválidos nunca inflam o score."
+    rationale: "Compilar mal não é sinal de que os testes detectam falhas."
+  - id: I4
+    criticality: must
+    statement: "Sobreviventes exigidos pelo tier exigem waiver humano com motivo, e o waiver invalida a aprovação anterior."
+    rationale: "Aceitar evidência ausente é julgamento, e julgamento tem assinatura."
+  - id: I5
+    criticality: must
+    statement: "verify grava evidência e veredito no contrato; só então o estado verified é permitido."
+    rationale: "Estado é afirmação; sem lastro, é só texto."
+  - id: I6
+    criticality: should
+    statement: "O gate distingue pendente de bloqueado: contrato não aprovado não é falha."
+    rationale: "Um gate que bloqueia rascunhos ensina a ignorar o gate."
+obligations:
+  - id: M5-O1
+    invariant: I1
+    level: unit
+    scenario: "Um bundle recém-selado verifica; alterar qualquer campo depois faz a verificação falhar."
+  - id: M5-O2
+    invariant: I2
+    level: unit
+    scenario: "Fingerprint muda ao editar arquivo rastreado, ao commitar e ao adicionar arquivo não rastreado; escrita em .assay/ e no próprio contrato não muda."
+  - id: M5-O3
+    invariant: I2
+    level: integration
+    scenario: "Depois de verify, alterar o código faz o gate bloquear com E_EVIDENCE_STALE; restaurar o código restaura o gate."
+  - id: M5-O4
+    invariant: I3
+    level: unit
+    scenario: "2 mortos + 1 sobrevivente + 3 inválidos dão score 2/3; tier exigindo 90% bloqueia; sem mutação medida, o tier que exige mutação falha."
+  - id: M5-O5
+    invariant: I3
+    level: unit
+    scenario: "Cobertura de 50% falha um mínimo de 80%; 90% passa."
+  - id: M5-O6
+    invariant: I4
+    level: unit
+    scenario: "Sobrevivente sem waiver gera E_UNWAIVED_SURVIVOR; com waiver e nova assinatura passa; waiver morto gera W_UNUSED_WAIVER."
+  - id: M5-O7
+    invariant: I4
+    level: unit
+    scenario: "Waiver sem motivo é rejeitado; waiver válido invalida a aprovação existente."
+  - id: M5-O8
+    invariant: I5
+    level: integration
+    scenario: "Fluxo completo num repositório git: approve, verify grava veredito e digest, gate passa, implementing e verified são aceitos."
+  - id: M5-O9
+    invariant: I6
+    level: integration
+    scenario: "Um contrato em draft aparece como pending e o gate retorna sucesso."

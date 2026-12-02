@@ -140,6 +140,7 @@ func Validate(c *Contract, source string, opts Options) *Report {
 	r.checkObligations(c)
 	r.checkSurfaces(c)
 	r.checkDecisions(c)
+	r.checkWaivers(c)
 	r.checkVerification(c)
 	r.checkApproval(c, opts)
 	if opts.CheckBindings {
@@ -414,6 +415,23 @@ func (r *Report) checkVerification(c *Contract) {
 		r.Add(SeverityWarning, "W_POLICY_MISMATCH", "verification.policy",
 			"verification policy %q does not match risk tier %q", c.Verification.Policy, c.Risk.Tier)
 	}
+	if c.Verification.Verdict != "" && !c.Verification.Verdict.Valid() {
+		r.Add(SeverityError, "E_VERDICT", "verification.verdict",
+			"%q must be pass|fail", c.Verification.Verdict)
+	}
+	if c.State.AtLeast(StateVerified) {
+		if c.Verification.Verdict == "" {
+			r.Add(SeverityError, "E_VERDICT_MISSING", "verification.verdict",
+				"state %q requires a recorded verdict", c.State)
+		} else if c.Verification.Verdict != VerdictPass {
+			r.Add(SeverityError, "E_VERDICT_FAIL", "verification.verdict",
+				"state %q cannot be claimed with a failing verdict", c.State)
+		}
+		if c.Verification.Evidence == nil || c.Verification.Evidence.Digest == "" {
+			r.Add(SeverityError, "E_EVIDENCE_MISSING", "verification.evidence",
+				"state %q requires an evidence bundle digest", c.State)
+		}
+	}
 	if m := c.Verification.Mutation; m != nil {
 		if m.Score < 0 || m.Score > 1 {
 			r.Add(SeverityError, "E_MUTATION_SCORE_RANGE", "verification.mutation.score",
@@ -428,6 +446,61 @@ func (r *Report) checkVerification(c *Contract) {
 		if cov.ChangedLines < 0 || cov.ChangedLines > 1 {
 			r.Add(SeverityError, "E_COVERAGE_RANGE", "verification.coverage.changed_lines",
 				"%v must be within [0,1]", cov.ChangedLines)
+		}
+	}
+	for i, ch := range c.Verification.Checks {
+		p := fmt.Sprintf("verification.checks[%d]", i)
+		if strings.TrimSpace(ch.Name) == "" {
+			r.Add(SeverityError, "E_CHECK_NAME", p+".name", "check name is required")
+		}
+		switch ch.Status {
+		case "pass", "fail", "skipped":
+		default:
+			r.Add(SeverityError, "E_CHECK_STATUS", p+".status",
+				"%q must be pass|fail|skipped", ch.Status)
+		}
+		if ch.Findings < 0 {
+			r.Add(SeverityError, "E_CHECK_FINDINGS", p+".findings", "findings cannot be negative")
+		}
+	}
+}
+
+var waiverLocationPattern = regexp.MustCompile(`^[^:\s]+:\d+$`)
+
+func (r *Report) checkWaivers(c *Contract) {
+	seen := map[string]int{}
+	for i := range c.Waivers {
+		w := &c.Waivers[i]
+		p := fmt.Sprintf("waivers[%d]", i)
+
+		if strings.TrimSpace(w.ID) == "" {
+			r.Add(SeverityError, "E_WAIVER_ID_EMPTY", p+".id", "id is required")
+		} else {
+			if !elementPattern.MatchString(w.ID) {
+				r.Add(SeverityError, "E_WAIVER_ID_FORMAT", p+".id",
+					"%q must match %s", w.ID, elementPattern)
+			}
+			if prev, dup := seen[w.ID]; dup {
+				r.Add(SeverityError, "E_WAIVER_ID_DUP", p+".id",
+					"duplicate id %q (first at waivers[%d])", w.ID, prev)
+			} else {
+				seen[w.ID] = i
+			}
+		}
+		if !waiverLocationPattern.MatchString(w.Location) {
+			r.Add(SeverityError, "E_WAIVER_LOCATION", p+".location",
+				"%q must look like path/to/file.go:42", w.Location)
+		}
+		if strings.TrimSpace(w.Reason) == "" {
+			r.Add(SeverityError, "E_WAIVER_REASON_EMPTY", p+".reason",
+				"a waiver without a reason is a rubber stamp")
+		} else if placeholder.MatchString(w.Reason) {
+			r.Add(SeverityError, "E_PLACEHOLDER", p+".reason",
+				"placeholder text is not a justification")
+		}
+		if strings.TrimSpace(w.By) == "" {
+			r.Add(SeverityError, "E_WAIVER_BY_EMPTY", p+".by",
+				"a waiver must name who accepted it")
 		}
 	}
 }

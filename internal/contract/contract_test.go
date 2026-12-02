@@ -299,11 +299,16 @@ func TestSchemaAcceptsContracts(t *testing.T) {
 	}}
 	full.Observab = contract.Observability{Metrics: []string{"m"}, Alerts: []string{"a"}, Logs: []string{"l"}}
 	full.Rollout = contract.Rollout{Strategy: "canary", Rollback: "flag off"}
+	full.Waivers = []contract.Waiver{{
+		ID: "W1", Location: "money/money.go:42", Reason: "equivalent: guarded upstream", By: "ronei",
+		At: "2026-01-01T00:00:00Z",
+	}}
 	full.Verification = contract.Verification{
 		Policy:   contract.TierHigh,
-		Coverage: &contract.Coverage{ChangedLines: 0.9, Source: "lcov"},
+		Verdict:  contract.VerdictPass,
+		Coverage: &contract.Coverage{ChangedLines: 0.9, Source: "go test -coverprofile"},
 		Mutation: &contract.Mutation{Scope: "changed_lines", Score: 0.9, Killed: 9, Survived: 1, Justified: 1, Untested: 0, Comparator: ">="},
-		Static:   &contract.Static{SAST: 0, SCA: 0, Secrets: 0},
+		Checks:   []contract.Check{{Name: "go vet", Status: "pass", Findings: 0, Detail: "ok"}},
 		Evidence: &contract.Evidence{Bundle: "b.json", Digest: "sha256:0", Tree: "sha256:0", At: "2026-01-01T00:00:00Z"},
 	}
 	data, _ = json.Marshal(full)

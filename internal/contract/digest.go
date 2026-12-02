@@ -14,12 +14,19 @@ import (
 // mechanical. The AI fills them, the machine reverifies them, and changing them
 // must not require a new human signature.
 type semanticProjection struct {
-	ID         string      `json:"id"`
-	Title      string      `json:"title"`
-	Risk       Risk        `json:"risk"`
-	Intent     Intent      `json:"intent"`
-	Invariants []Invariant `json:"invariants"`
-	Decisions  []Decision  `json:"decisions"`
+	ID         string         `json:"id"`
+	Title      string         `json:"title"`
+	Risk       Risk           `json:"risk"`
+	Intent     Intent         `json:"intent"`
+	Invariants []Invariant    `json:"invariants"`
+	Decisions  []Decision     `json:"decisions"`
+	Waivers    []waiverDigest `json:"waivers"`
+}
+
+type waiverDigest struct {
+	ID       string `json:"id"`
+	Location string `json:"location"`
+	Reason   string `json:"reason"`
 }
 
 // SemanticDigest returns the hash a human approval must be bound to.
@@ -35,7 +42,18 @@ func SemanticDigest(c *Contract) string {
 		Intent:     c.Intent,
 		Invariants: append([]Invariant(nil), c.Invariants...),
 		Decisions:  append([]Decision(nil), c.Decisions...),
+		Waivers:    make([]waiverDigest, 0, len(c.Waivers)),
 	}
+
+	for _, w := range c.Waivers {
+		p.Waivers = append(p.Waivers, waiverDigest{ID: w.ID, Location: w.Location, Reason: w.Reason})
+	}
+	sort.Slice(p.Waivers, func(i, j int) bool {
+		if p.Waivers[i].Location != p.Waivers[j].Location {
+			return p.Waivers[i].Location < p.Waivers[j].Location
+		}
+		return p.Waivers[i].ID < p.Waivers[j].ID
+	})
 
 	sort.Slice(p.Invariants, func(i, j int) bool { return p.Invariants[i].ID < p.Invariants[j].ID })
 	sort.Slice(p.Decisions, func(i, j int) bool { return p.Decisions[i].ID < p.Decisions[j].ID })

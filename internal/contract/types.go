@@ -137,6 +137,7 @@ type Contract struct {
 	Invariants  []Invariant   `yaml:"invariants" json:"invariants"`
 	Obligations []Obligation  `yaml:"obligations" json:"obligations"`
 	Decisions   []Decision    `yaml:"decisions,omitempty" json:"decisions,omitempty"`
+	Waivers     []Waiver      `yaml:"waivers,omitempty" json:"waivers,omitempty"`
 	Observab    Observability `yaml:"observability,omitempty" json:"observability,omitempty"`
 	Rollout     Rollout       `yaml:"rollout,omitempty" json:"rollout,omitempty"`
 
@@ -231,13 +232,45 @@ type Rollout struct {
 	Rollback string `yaml:"rollback,omitempty" json:"rollback,omitempty"`
 }
 
+// Waiver is a human decision to accept a surviving mutant at a location. It is
+// semantic content: accepting evidence you did not get is a judgement, and it
+// must be signed like any other.
+type Waiver struct {
+	ID       string `yaml:"id" json:"id"`
+	Location string `yaml:"location" json:"location"`
+	Reason   string `yaml:"reason" json:"reason"`
+	By       string `yaml:"by" json:"by"`
+	At       string `yaml:"at,omitempty" json:"at,omitempty"`
+}
+
+// Verdict is the outcome of applying a tier policy to evidence.
+type Verdict string
+
+const (
+	VerdictPass Verdict = "pass"
+	VerdictFail Verdict = "fail"
+)
+
+// Valid reports whether v is a known verdict.
+func (v Verdict) Valid() bool { return v == VerdictPass || v == VerdictFail }
+
+// Check is one static check that actually ran. The name is the tool name, never
+// a category: calling `go vet` a SAST would be a lie.
+type Check struct {
+	Name     string `yaml:"name" json:"name"`
+	Status   string `yaml:"status" json:"status"`
+	Findings int    `yaml:"findings,omitempty" json:"findings,omitempty"`
+	Detail   string `yaml:"detail,omitempty" json:"detail,omitempty"`
+}
+
 // Verification records machine-produced evidence. Everything here is
 // mechanical: filled in by `assay verify`, rechecked by `assay evidence verify`.
 type Verification struct {
 	Policy   Tier      `yaml:"policy,omitempty" json:"policy,omitempty"`
+	Verdict  Verdict   `yaml:"verdict,omitempty" json:"verdict,omitempty"`
 	Coverage *Coverage `yaml:"coverage,omitempty" json:"coverage,omitempty"`
 	Mutation *Mutation `yaml:"mutation,omitempty" json:"mutation,omitempty"`
-	Static   *Static   `yaml:"static,omitempty" json:"static,omitempty"`
+	Checks   []Check   `yaml:"checks,omitempty" json:"checks,omitempty"`
 	Evidence *Evidence `yaml:"evidence,omitempty" json:"evidence,omitempty"`
 }
 
@@ -257,13 +290,6 @@ type Mutation struct {
 	Justified  int     `yaml:"justified,omitempty" json:"justified,omitempty"`
 	Untested   int     `yaml:"untested,omitempty" json:"untested,omitempty"`
 	Comparator string  `yaml:"comparator,omitempty" json:"comparator,omitempty"`
-}
-
-// Static is the outcome of the static gate.
-type Static struct {
-	SAST    int `yaml:"sast" json:"sast"`
-	SCA     int `yaml:"sca" json:"sca"`
-	Secrets int `yaml:"secrets" json:"secrets"`
 }
 
 // Evidence points at an immutable bundle bound to a tree.

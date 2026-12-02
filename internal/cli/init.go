@@ -9,6 +9,7 @@ import (
 
 	"github.com/ronei-kunkel/assay/internal/config"
 	"github.com/ronei-kunkel/assay/internal/contract"
+	"github.com/ronei-kunkel/assay/internal/policy"
 )
 
 func (a *app) cmdInit(args []string) int {
@@ -54,6 +55,13 @@ func (a *app) cmdInit(args []string) int {
 		return ExitFindings
 	}
 	created = append(created, creation{contract.SchemaRelPath, schemaPath})
+
+	policyPath := filepath.Join(a.root, policy.File)
+	if err := policy.Save(a.root, policy.Default()); err != nil {
+		fmt.Fprintf(a.err, "assay: %v\n", err)
+		return ExitFindings
+	}
+	created = append(created, creation{policy.File, policyPath})
 
 	dir := filepath.Join(a.root, *contractsDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
