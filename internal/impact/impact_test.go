@@ -1,6 +1,7 @@
 package impact_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,5 +207,23 @@ func TestSelectionIsDeterministic(t *testing.T) {
 	b := impact.Select(fixture(), []string{"/repo/money/money.go"}).Markdown()
 	if a != b {
 		t.Fatal("selection output is not deterministic")
+	}
+}
+
+func TestEmptySelectionIsJSONFriendly(t *testing.T) {
+	rep := impact.Select(fixture(), []string{"/repo/README.md"})
+	data, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	// A consumer must be able to call len() on these without a nil check.
+	for _, key := range []string{"selected", "changed_files", "changed_packages"} {
+		if _, ok := decoded[key].([]any); !ok {
+			t.Fatalf("%q should be a JSON array, got %T in %s", key, decoded[key], data)
+		}
 	}
 }

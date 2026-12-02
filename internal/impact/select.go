@@ -59,8 +59,11 @@ func ignoredPath(rel string) bool {
 // cannot attribute widens the selection to every test package in the module.
 func Select(g *Graph, changed []string) *Report {
 	rep := &Report{
-		Module:  g.ModulePath,
-		RootDir: g.RootDir,
+		Module:          g.ModulePath,
+		RootDir:         g.RootDir,
+		ChangedFiles:    []string{},
+		ChangedPackages: []string{},
+		Selected:        []Selection{},
 	}
 
 	seenFiles := map[string]bool{}
