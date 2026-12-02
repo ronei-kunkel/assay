@@ -27,12 +27,20 @@ const (
 
 // Config is the repository's assay configuration.
 type Config struct {
-	APIVersion string   `yaml:"apiVersion" json:"apiVersion"`
-	Kind       string   `yaml:"kind" json:"kind"`
-	Contracts  string   `yaml:"contracts" json:"contracts"`
-	Languages  []string `yaml:"languages" json:"languages"`
-	Binding    Binding  `yaml:"binding" json:"binding"`
-	Approval   Approval `yaml:"approval" json:"approval"`
+	APIVersion string    `yaml:"apiVersion" json:"apiVersion"`
+	Kind       string    `yaml:"kind" json:"kind"`
+	Contracts  string    `yaml:"contracts" json:"contracts"`
+	Languages  []string  `yaml:"languages" json:"languages"`
+	Binding    Binding   `yaml:"binding" json:"binding"`
+	Approval   Approval  `yaml:"approval" json:"approval"`
+	Selection  Selection `yaml:"selection" json:"selection"`
+}
+
+// Selection controls which paths cannot affect tests. It is an efficiency list,
+// never an authority list: .go files are always attributed regardless of what
+// is configured here.
+type Selection struct {
+	Ignore []string `yaml:"ignore" json:"ignore"`
 }
 
 // Approval controls the evidence required of a human signature.
@@ -62,6 +70,30 @@ func Default() *Config {
 		Languages:  nil,
 		Binding:    Binding{Enforce: true, Scanners: []string{"go"}},
 		Approval:   Approval{ReviewSecondsPerItem: 10, ReviewFloorSeconds: 30},
+		Selection:  Selection{Ignore: DefaultIgnore()},
+	}
+}
+
+// DefaultIgnore lists paths that provably cannot affect a Go test binary.
+func DefaultIgnore() []string {
+	return []string{
+		"docs/",
+		"changes/",
+		".github/",
+		".assay/",
+		".git/",
+		".gitignore",
+		".gitattributes",
+		".editorconfig",
+		"CODEOWNERS",
+		"LICENSE",
+		"LICENSE.*",
+		"*.md",
+		"*.png",
+		"*.jpg",
+		"*.jpeg",
+		"*.gif",
+		"*.svg",
 	}
 }
 
@@ -94,6 +126,9 @@ func Load(root string) (*Config, error) {
 	}
 	if len(cfg.Binding.Scanners) == 0 {
 		cfg.Binding.Scanners = Default().Binding.Scanners
+	}
+	if len(cfg.Selection.Ignore) == 0 {
+		cfg.Selection.Ignore = DefaultIgnore()
 	}
 	return cfg, nil
 }

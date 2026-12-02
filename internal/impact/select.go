@@ -36,30 +36,16 @@ type Report struct {
 	Untested        []string    `json:"untested_packages,omitempty"`
 }
 
-// ignoredPath lists changes that provably cannot affect a Go test binary.
-// Everything not covered here is attributed to a package or widens the scope.
-func ignoredPath(rel string) bool {
-	rel = filepath.ToSlash(rel)
-	if strings.HasPrefix(rel, ".git/") {
-		return true
-	}
-	for _, prefix := range []string{"changes/", ".assay/", "docs/", ".github/"} {
-		if strings.HasPrefix(rel, prefix) {
-			return true
-		}
-	}
-	switch strings.ToLower(filepath.Ext(rel)) {
-	case ".md", ".txt", ".png", ".jpg", ".jpeg", ".gif", ".svg":
-		return true
-	}
-	return false
-}
-
 // Select computes which test packages a set of changed files can affect.
 //
 // changed must be absolute paths. The result is fail-closed: any file the graph
 // cannot attribute widens the selection to every test package in the module.
-func Select(g *Graph, changed []string) *Report {
+func Select(g *Graph, changed []string, options ...Option) *Report {
+	cfg := &selectConfig{ignore: defaultIgnore}
+	for _, o := range options {
+		o(cfg)
+	}
+
 	rep := &Report{
 		Module:          g.ModulePath,
 		RootDir:         g.RootDir,
@@ -90,7 +76,7 @@ func Select(g *Graph, changed []string) *Report {
 		}
 		rel = filepath.ToSlash(rel)
 
-		if ignoredPath(rel) {
+		if IsIgnored(rel, cfg.ignore) {
 			continue
 		}
 		if rel == "go.mod" || rel == "go.sum" || rel == "go.work" {

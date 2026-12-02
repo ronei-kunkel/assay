@@ -48,7 +48,7 @@ func (a *app) cmdMutate(args []string) int {
 		fmt.Fprintf(a.err, "assay mutate: %v\n", err)
 		return ExitFindings
 	}
-	selection := impact.Select(graph, changed)
+	selection := impact.Select(graph, changed, impact.WithIgnore(a.ignorePatterns()))
 
 	var packages []string
 	for _, s := range selection.Selected {

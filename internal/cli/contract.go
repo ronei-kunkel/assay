@@ -172,6 +172,14 @@ func (a *app) cmdContractValidate(args []string) int {
 		fmt.Fprintf(a.err, "assay contract validate: %v\n", err)
 		return ExitUsage
 	}
+	if len(paths) == 0 {
+		if *asJSON {
+			fmt.Fprintln(a.out, `{"ok": true, "strict": false, "contracts": []}`)
+			return ExitOK
+		}
+		fmt.Fprintf(a.out, "ok · 0 contract(s) · the registry is empty\n")
+		return ExitOK
+	}
 
 	var results []contractResult
 
@@ -447,7 +455,9 @@ func (a *app) contractPaths(args []string, all bool) ([]string, error) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				return nil, fmt.Errorf("contract directory %q does not exist; run `assay init`", cfg.Contracts)
+				// A repository without a contract registry is not an error here:
+				// `assay test` is what refuses to run code without a declaration.
+				return nil, nil
 			}
 			return nil, err
 		}
@@ -461,9 +471,6 @@ func (a *app) contractPaths(args []string, all bool) ([]string, error) {
 				continue
 			}
 			out = append(out, filepath.Join(dir, name))
-		}
-		if len(out) == 0 {
-			return nil, fmt.Errorf("no contracts in %q", cfg.Contracts)
 		}
 		return out, nil
 	}

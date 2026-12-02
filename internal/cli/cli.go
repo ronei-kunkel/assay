@@ -70,6 +70,14 @@ func Run(args []string, out, errOut io.Writer) int {
 		return a.cmdGraph(args[1:])
 	case "next":
 		return a.cmdNext(args[1:])
+	case "base":
+		return a.cmdBase(args[1:])
+	case "test":
+		return a.cmdTest(args[1:])
+	case "contracts":
+		return a.cmdContracts(args[1:])
+	case "instructions":
+		return a.cmdInstructions(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay: unknown command %q\n\n", args[0])
 		a.usage(a.err)
@@ -133,8 +141,9 @@ carries its own evidence: intent, invariants, and the obligations that prove
 them. Reviewers read the contract delta. The machine proves the rest.
 
 usage:
-  assay init [--contracts changes] [--lang go] [--force]
+  assay init [--contracts changes] [--lang go] [--force] [--hooks]
   assay contract new --id <id> --title <title> [--tier low|medium|high] [--problem text]
+  assay contracts [--state approved,implementing] [--paths] [--json]
   assay contract validate [paths...] [--all] [--json] [--strict] [--no-bindings]
   assay contract diff --base <git-ref|file> [paths...] [--all] [--json] [--check]
 
@@ -169,10 +178,6 @@ evidence:
   assay graph refresh [--dir <module>]
       record runtime edges (which tests executed which packages) for selection
 
-workflow:
-  assay next [path] [--json]
-      the next legal action, with a ready-to-run command; blocked actions say
-      why. A harness needs to know nothing else.
 
   assay schema [--out <path>]
   assay version

@@ -275,3 +275,54 @@ func TestDynamicGraphCurrent(t *testing.T) {
 		}
 	}
 }
+
+// assay:obligation M7-O4
+func TestNeedsContract(t *testing.T) {
+	root := "/repo"
+	cases := map[string]bool{
+		"README.md":                false,
+		"docs/design.md":           false,
+		"changes/chg-1.yaml":       false,
+		"LICENSE":                  false,
+		"pkg/x.go":                 true,
+		".gitignore":               true,
+		".github/workflows/ci.yml": true,
+		".assay/policy.yaml":       true,
+		"Makefile":                 true,
+	}
+	for rel, want := range cases {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if got := impact.NeedsContract(root, []string{abs}); got != want {
+			t.Fatalf("%s: needsContract=%v, want %v", rel, got, want)
+		}
+	}
+}
+
+// assay:obligation M7-O5
+func TestIgnoreIsConfigurableAndNeverHidesGo(t *testing.T) {
+	g := fixture()
+
+	// The default ignore covers VCS metadata: no widening.
+	if rep := impact.Select(g, []string{"/repo/.gitignore"}); rep.Widened {
+		t.Fatalf("default ignore did not cover .gitignore: %v", rep.WidenReasons)
+	}
+
+	// An unattributable file widens...
+	if rep := impact.Select(g, []string{"/repo/Makefile"}); !rep.Widened {
+		t.Fatal("Makefile did not widen")
+	}
+
+	// ...unless the repository explicitly ignores it.
+	if rep := impact.Select(g, []string{"/repo/Makefile"}, impact.WithIgnore([]string{"Makefile"})); rep.Widened {
+		t.Fatal("a configured ignore did not apply")
+	}
+
+	// Source is never ignorable, even when a pattern matches it.
+	rep := impact.Select(g, []string{"/repo/money/money.go"}, impact.WithIgnore([]string{"*.go", "money/"}))
+	if rep.Widened {
+		t.Fatalf("source change widened instead of being attributed: %v", rep.WidenReasons)
+	}
+	if len(rep.ChangedPackages) != 1 || rep.ChangedPackages[0] != "example.com/m/money" {
+		t.Fatalf("source change was not attributed: %v", rep.ChangedPackages)
+	}
+}

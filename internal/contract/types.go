@@ -52,6 +52,15 @@ func (s State) Valid() bool {
 	return ok
 }
 
+// Active reports whether the contract is currently authorising work.
+func (s State) Active() bool {
+	switch s {
+	case StateApproved, StateImplementing, StateVerified, StateReconciled:
+		return true
+	}
+	return false
+}
+
 // AtLeast reports whether s is at or beyond other in the lifecycle. Abandoned
 // is never at least anything.
 func (s State) AtLeast(other State) bool {

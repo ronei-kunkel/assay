@@ -1,0 +1,69 @@
+#!/bin/sh
+#
+# assay — pre-receive hook for a bare repository (server-side).
+#
+# Unlike a pre-push hook, this one cannot be bypassed by the developer: it runs
+# on the remote, before any ref is updated. Install it in
+# <repo>.git/hooks/pre-receive and make it executable.
+#
+# It requires the assay binary and a Go toolchain on the server.
+#
+#   ASSAY_BIN=/usr/local/bin/assay
+#
+# For each updated ref it:
+#   1. checks out the pushed commit into a temporary worktree;
+#   2. validates every contract;
+#   3. runs the selected tests for the governing contract;
+#   4. verifies every active contract and judges the evidence.
+#
+# A commit with code and no approved contract is rejected.
+
+set -e
+
+ASSAY="${ASSAY_BIN:-assay}"
+ROOT_BASE=root
+gitdir=$(cd "${GIT_DIR:-$PWD}" && pwd)
+status=0
+
+while read -r oldrev newrev refname; do
+	case "$newrev" in
+	0000000000000000000000000000000000000000) continue ;; # deletion
+	esac
+
+	base="$oldrev"
+	case "$base" in
+	0000000000000000000000000000000000000000) base="$ROOT_BASE" ;; # first push
+	esac
+
+	work=$(mktemp -d)
+	rmdir "$work" 2>/dev/null || true
+	# pre-receive runs inside git's quarantine, where ref updates are forbidden.
+	# The worktree needs to write HEAD, so the quarantine marker is removed for
+	# this call only; the object directories stay, so the pushed commit resolves.
+	if ! env -u GIT_QUARANTINE_PATH git --git-dir="$gitdir" worktree add --quiet --detach "$work" "$newrev" >/dev/null 2>&1; then
+		echo "assay: cannot check out $newrev for verification" >&2
+		rm -rf "$work"
+		exit 1
+	fi
+
+	if ! (
+		cd "$work" || exit 1
+		# The hook environment points GIT_DIR at the bare repository. Inside the
+		# worktree we need normal repo discovery, while keeping the quarantine
+		# object directories so the pushed commit is visible.
+		unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+		"$ASSAY" contract validate --all || exit 1
+		"$ASSAY" test --base "$base" || exit 1
+		for c in $("$ASSAY" contracts --state approved,implementing --paths); do
+			"$ASSAY" verify "$c" --base "$base" || exit 1
+		done
+		"$ASSAY" gate --all || exit 1
+	); then
+		status=1
+	fi
+
+	env -u GIT_QUARANTINE_PATH git --git-dir="$gitdir" worktree remove --force "$work" >/dev/null 2>&1 || rm -rf "$work"
+	env -u GIT_QUARANTINE_PATH git --git-dir="$gitdir" worktree prune >/dev/null 2>&1 || true
+done
+
+exit "$status"

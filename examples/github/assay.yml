@@ -1,0 +1,42 @@
+name: assay
+
+# Copy this file into .github/workflows/ and make the `gate` job a required
+# check in branch protection. It reads artifacts, never the agent's claims.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # without this there is no merge-base
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: build assay
+        run: go build -o bin/assay ./cmd/assay
+
+      - name: contracts
+        run: ./bin/assay contract validate --all
+
+      - name: fast lane
+        run: ./bin/assay test --base "$(./bin/assay base --remote origin)"
+
+      - name: evidence lane
+        run: |
+          base="$(./bin/assay base --remote origin)"
+          for c in $(./bin/assay contracts --state approved,implementing --paths); do
+            ./bin/assay verify "$c" --base "$base"
+          done
+          ./bin/assay gate --all

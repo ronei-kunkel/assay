@@ -58,6 +58,9 @@ func collectMutants(root, base string, changed []string) ([]mutation.Mutant, map
 // changedScope returns the new-side lines a file changed, or all lines for a
 // file that did not exist at the base.
 func changedScope(root, base, rel string) (mutation.Scope, error) {
+	if base == RootBase {
+		return mutation.Scope{All: true}, nil
+	}
 	out, err := exec.Command("git", "-C", root, "diff", "-U0", "--no-color", "--no-renames", base, "--", rel).Output()
 	if err != nil {
 		return mutation.Scope{}, fmt.Errorf("git diff %s: %w", rel, err)

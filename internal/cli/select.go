@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ronei-kunkel/assay/internal/config"
 	"github.com/ronei-kunkel/assay/internal/impact"
 )
 
@@ -46,7 +47,7 @@ func (a *app) cmdSelect(args []string) int {
 		return ExitFindings
 	}
 
-	rep := impact.Select(graph, changed)
+	rep := impact.Select(graph, changed, impact.WithIgnore(a.ignorePatterns()))
 	rep.Base = *base
 
 	switch {
@@ -125,6 +126,17 @@ func reasonOf(s impact.Selection) string {
 // gitChangedFiles returns absolute paths changed between the working tree and
 // base, including untracked files.
 func gitChangedFiles(root, base string) ([]string, error) {
+	// "root" means the whole tree: used for a first push, where there is no
+	// parent commit to diff against.
+	if base == RootBase {
+		out, err := exec.Command("git", "-C", root, "ls-files", "--", ".").Output()
+		if err != nil {
+			return nil, fmt.Errorf("git ls-files: %w", err)
+		}
+		diff := out
+		return absolutePaths(root, string(diff), "")
+	}
+
 	if _, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", base).Output(); err != nil {
 		return nil, fmt.Errorf("%q is not a git ref in %s", base, root)
 	}
@@ -138,9 +150,17 @@ func gitChangedFiles(root, base string) ([]string, error) {
 		return nil, fmt.Errorf("git ls-files: %w", err)
 	}
 
+	return absolutePaths(root, string(diff), string(untracked))
+}
+
+// RootBase is the pseudo-ref meaning "the whole tree".
+const RootBase = "root"
+
+// absolutePaths turns git's relative paths into absolute ones.
+func absolutePaths(root, diff, untracked string) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
-	for _, blob := range []string{string(diff), string(untracked)} {
+	for _, blob := range []string{diff, untracked} {
 		for _, line := range strings.Split(blob, "\n") {
 			rel := strings.TrimSpace(line)
 			if rel == "" || seen[rel] {
@@ -151,4 +171,13 @@ func gitChangedFiles(root, base string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// ignorePatterns reads the repository's selection ignore list.
+func (a *app) ignorePatterns() []string {
+	cfg, err := config.Load(a.root)
+	if err != nil {
+		return nil
+	}
+	return cfg.Selection.Ignore
 }

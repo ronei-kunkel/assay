@@ -1,0 +1,103 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0007-assay-operational-integration
+title: "A change cannot run without a contract, and the hook cannot be bypassed"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [governance, correctness]
+intent:
+  problem: >-
+    Um workflow que depende de boa vontade não é um workflow. Hoje o agente pode
+    rodar testes sem contrato, o hook local pode ser pulado com --no-verify, e
+    pre-push e CI calculam a base de formas diferentes. Falta a cola operacional
+    que transforma a tese em rotina.
+  expected_behavior:
+    - "`assay test` recusa qualquer mudança que não seja documentação sem um contrato aprovado; não existe flag que desligue essa regra."
+    - "Mudança puramente documental responde `nothing to run` e não exige contrato."
+    - "`assay base` resolve o merge-base com a branch default do remoto e falha com instrução quando não consegue."
+    - "O pre-push usa `assay base` e `assay test`; pular o hook não gera artefato que o CI aceite."
+    - "O pre-receive de servidor rejeita push de código sem contrato e aceita quando a evidência passa."
+    - "`assay verify` aceita seleção vazia apenas quando nenhum pacote foi alterado; código sem teste continua sendo erro."
+    - "A lista de ignore é configurável, mas nunca esconde arquivo .go."
+    - "`assay instructions` embute o pack do harness e `docs/harness.md` não diverge dele."
+  non_goals:
+    - "Não instala o pre-receive automaticamente; ele é um exemplo para o servidor."
+    - "Não assina evidência; o pre-receive confia no digest e na execução no próprio servidor."
+    - "Não cobre linguagens além de Go."
+surfaces:
+  components: [cli, impact, config]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "Nenhum código roda sem um contrato aprovado que o autorize."
+    rationale: "Se dá para rodar sem declarar, a declaração é opcional e o modelo não existe."
+  - id: I2
+    criticality: must
+    statement: "A única isenção de contrato é documentação pura, e ela é derivada do caminho, não configurada."
+    rationale: "Uma opção de desligar é a mesma coisa que não ter a regra."
+  - id: I3
+    criticality: must
+    statement: "O hook de servidor não pode ser contornado pelo desenvolvedor."
+    rationale: "O único ponto de imposição que o autor do push não controla é o remoto."
+  - id: I4
+    criticality: must
+    statement: "A base do changeset é calculada de uma única forma, usada por hook e CI."
+    rationale: "Duas definições de base produzem o clássico 'passou local, quebrou no CI'."
+  - id: I5
+    criticality: must
+    statement: "verify distingue 'não havia código' de 'havia código sem teste'."
+    rationale: "Sem essa distinção, tarefa de chão de fábrica vira desculpa para código sem teste."
+  - id: I6
+    criticality: should
+    statement: "A seleção ignora o que não pode afetar teste, mas nunca fonte."
+    rationale: "Ignorar é eficiência; esconder código seria fraude."
+  - id: I7
+    criticality: should
+    statement: "O pack do harness é embutido no binário e o documento publicado não diverge dele."
+    rationale: "Instrução que envelhece separada do código vira ficção."
+obligations:
+  - id: M7-O1
+    invariant: I1
+    level: integration
+    scenario: "Mudar um .go sem contrato faz `assay test` falhar com 'no contract authorises this change'."
+  - id: M7-O2
+    invariant: I2
+    level: integration
+    scenario: "Mudar apenas README.md não exige contrato e responde documentation-only."
+  - id: M7-O3
+    invariant: I1
+    level: integration
+    scenario: "Com contrato aprovado, `assay test` roda a seleção, falha quando o teste quebra e passa quando é corrigido."
+  - id: M7-O4
+    invariant: I2
+    level: unit
+    scenario: "README, docs, changes/ e LICENSE não exigem contrato; .gitignore, .github/, .assay/, Makefile e .go exigem."
+  - id: M7-O5
+    invariant: I6
+    level: unit
+    scenario: ".gitignore não amplia pela lista padrão; Makefile amplia salvo se ignorado na config; *.go nunca é ignorado."
+  - id: M7-O6
+    invariant: I4
+    level: integration
+    scenario: "`assay base` devolve o merge-base com origin/main; sem remoto falha com instrução de fetch."
+  - id: M7-O7
+    invariant: I5
+    level: integration
+    scenario: "Verify aceita mudança em .github/ com seleção vazia e rejeita pacote alterado sem teste com E_NO_TEST_SELECTED."
+  - id: M7-O8
+    invariant: I1
+    level: integration
+    scenario: "`init --hooks` instala pre-push executável com marcador, é idempotente e recusa sobrescrever hook estrangeiro."
+  - id: M7-O9
+    invariant: I3
+    level: integration
+    scenario: "Num remoto bare com o pre-receive de exemplo, push de código sem contrato é rejeitado e push com contrato aprovado é aceito com PASS."
+  - id: M7-O10
+    invariant: I7
+    level: integration
+    scenario: "`assay instructions` contém as regras duras e é byte-idêntico a docs/harness.md."

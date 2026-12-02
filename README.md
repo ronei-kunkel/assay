@@ -307,6 +307,25 @@ declaration, never with code.
 The CI check is the backstop: whatever the harness did, `.github/workflows/assay.yml`
 re-runs validation and the gate on the committed tree.
 
+## From local to merge
+
+| Layer | Command | Can be skipped? |
+|---|---|---|
+| pre-push | `base=$(assay base)` · `validate --all` · `test --base "$base"` | yes (`--no-verify`), and it buys nothing |
+| CI | `validate --all` · `test` · `verify` · `gate --all` | only by a repo admin |
+| server (self-hosted) | `examples/git/pre-receive`: validate · test · verify · gate | only by a server admin |
+
+`assay test` **requires an approved contract** that authorises the change, and
+there is no flag to disable that. The only exemption is a change that is pure
+documentation: it authorises no code, so it needs no declaration.
+
+`--no-verify` skips local feedback only. The CI re-runs `verify` on the pushed
+tree, so a skipped hook produces no artifact the gate will accept.
+
+The prepush hook is installed with `assay init --hooks`; the server-side hook is
+`examples/git/pre-receive`. See `docs/ci.md` for the required-check setup and
+`docs/harness.md` for what the agent is allowed to do.
+
 ## Commands
 
 | Command | Purpose |
@@ -326,8 +345,12 @@ re-runs validation and the gate on the committed tree.
 | `assay verify` | Run the tier policy and write a hash-bound evidence bundle |
 | `assay gate` | Judge approved contracts against their evidence |
 | `assay evidence verify` | Recompute a bundle's digest and bindings |
+| `assay base` | Merge-base with the default branch — the one definition of "this change" |
+| `assay test` | Run the selected tests for the contract that authorises the change |
+| `assay contracts` | List contracts, optionally filtered by state |
 | `assay graph refresh` | Record runtime edges (which tests executed which packages) |
 | `assay next` | The next legal action, with a ready-to-run command |
+| `assay instructions` | The harness pack: rules and loop, embedded in the binary |
 | `assay schema` | Print the JSON Schema |
 
 Exit codes: `0` ok, `1` findings, `2` usage error.
@@ -394,8 +417,9 @@ along with adapters for other languages.
 | M4 — diff-scoped mutation testing | done |
 | M5 — evidence bundle, tier policy, contract gate | done |
 | M6 — `next --json`, runtime edges, CI gate | done |
+| M7 — required contract, `base`, `test`, hooks, harness pack | done |
 
-Beyond M6: cryptographic signatures (sigstore), and adapters for languages other
+Beyond M7: cryptographic signatures (sigstore), and adapters for languages other
 than Go. The protocol is language-agnostic; only the graph, runner and mutator
 adapters are not.
 

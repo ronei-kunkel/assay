@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ronei-kunkel/assay/internal/config"
 	"github.com/ronei-kunkel/assay/internal/contract"
 	"github.com/ronei-kunkel/assay/internal/evidence"
 	"github.com/ronei-kunkel/assay/internal/impact"
@@ -48,6 +49,12 @@ func (a *app) cmdVerify(args []string) int {
 		return ExitFindings
 	}
 
+	cfg, err := config.Load(a.root)
+	if err != nil {
+		fmt.Fprintf(a.err, "assay verify: %v\n", err)
+		return ExitFindings
+	}
+
 	pol, err := policy.Load(a.root)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay verify: %v\n", err)
@@ -69,15 +76,18 @@ func (a *app) cmdVerify(args []string) int {
 		fmt.Fprintf(a.err, "assay verify: %v\n", err)
 		return ExitFindings
 	}
-	selection := impact.Select(graph, changed)
+	selection := impact.Select(graph, changed, impact.WithIgnore(cfg.Selection.Ignore))
 	selection.Base = *base
 
 	var packages []string
 	for _, s := range selection.Selected {
 		packages = append(packages, s.Package)
 	}
-	if len(packages) == 0 {
-		fmt.Fprintf(a.err, "assay verify: no test package is selected; an empty evidence bundle proves nothing\n")
+	// No attributable code is a legitimate chore: the evidence records that
+	// there was nothing to test. Code in a package with no tests is not.
+	if len(packages) == 0 && len(selection.ChangedPackages) > 0 {
+		fmt.Fprintf(a.err, "assay verify: E_NO_TEST_SELECTED — changed packages have no tests: %s\n",
+			strings.Join(selection.ChangedPackages, ", "))
 		return ExitFindings
 	}
 
@@ -89,10 +99,14 @@ func (a *app) cmdVerify(args []string) int {
 	defer os.RemoveAll(tmp)
 
 	profilePath := filepath.Join(tmp, "coverage.out")
-	testOutput, testsPassed := runGoTest(a.root, packages, profilePath)
+	testOutput := ""
+	testsPassed := true
 	var profile map[string]map[int]bool
-	if data, err := os.ReadFile(profilePath); err == nil {
-		profile = evidence.ParseCoverage(data)
+	if len(packages) > 0 {
+		testOutput, testsPassed = runGoTest(a.root, packages, profilePath)
+		if data, err := os.ReadFile(profilePath); err == nil {
+			profile = evidence.ParseCoverage(data)
+		}
 	}
 
 	lineSets, err := changedLineSets(a.root, *base, changed)
