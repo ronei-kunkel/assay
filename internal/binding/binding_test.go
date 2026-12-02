@@ -8,7 +8,7 @@ import (
 	"github.com/ronei-kunkel/assay/internal/binding"
 )
 
-// assay:obligation O10
+// assay:obligation M1-O10
 func TestGoScannerFindsAnnotations(t *testing.T) {
 	dir := t.TempDir()
 

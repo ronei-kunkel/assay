@@ -177,6 +177,7 @@
           "options": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
           "chosen": { "type": "string" },
           "raised_by": { "type": "string" },
+          "raised_at": { "type": "string" },
           "answered_by": { "type": "string" },
           "answered_at": { "type": "string" },
           "consequence": { "type": "string" }

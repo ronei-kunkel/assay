@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0002-assay-m2-cooperative-approval
+title: "Cooperative approval: the human signs meaning, the machine checks the rest"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [governance, data-integrity]
+intent:
+  problem: >-
+    Um artefato declarativo só reduz o gargalo de revisão se a assinatura humana
+    significar julgamento real. Hoje nada impede aprovar um contrato cheio de
+    perguntas abertas, aprovar conteúdo que ninguém leu, ou avançar o estado sem
+    a evidência que aquele estado afirma.
+  expected_behavior:
+    - "`assay contract approve` recusa enquanto qualquer decisão estiver aberta."
+    - "A assinatura humana é gravada com o digest semântico corrente, e qualquer edição semântica posterior a invalida."
+    - "Transições de estado só acontecem com os guardas satisfeitos; reabrir revoga a assinatura humana e preserva a atestação da máquina."
+    - "Editar um contrato pela CLI preserva comentários e o cabeçalho do schema."
+    - "Uma aprovação feita rápido demais depois da atestação da máquina é sinalizada com timestamps reais."
+  non_goals:
+    - "Não implementa seleção de testes por grafo de impacto (M3)."
+    - "Não implementa mutação diferencial (M4)."
+    - "Não assina criptograficamente a evidência; o vínculo é por digest (M5)."
+surfaces:
+  components: [contract, cli, yamlstore, config]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "Nenhuma aprovação humana é gravada enquanto existir decisão aberta."
+    rationale: "Aprovar com pergunta aberta é assinar um contrato sem saber o que ele decide."
+  - id: I2
+    criticality: must
+    statement: "A aprovação humana é sempre vinculada ao conteúdo semântico corrente, e responder uma decisão altera esse conteúdo."
+    rationale: "Se a resposta não mudasse o vinculado, a assinatura não cobriria a decisão."
+  - id: I3
+    criticality: must
+    statement: "Transições de estado só avançam com os guardas satisfeitos, e reabrir revoga a assinatura humana."
+    rationale: "Estado é uma afirmação; afirmar sem lastro é o que queremos eliminar."
+  - id: I4
+    criticality: should
+    statement: "Editar o contrato pela CLI preserva comentários e o cabeçalho do schema."
+    rationale: "Um artefato editado que perde contexto deixa de ser revisável."
+  - id: I5
+    criticality: should
+    statement: "Aprovações implausivelmente rápidas são sinalizadas com uma janela derivada de timestamps reais."
+    rationale: "Carimbo é o modo mais barato de derrotar qualquer gate de revisão."
+obligations:
+  - id: M2-O1
+    invariant: I1
+    level: integration
+    scenario: "Fluxo completo: com D1 aberta, approve sai com código de falha e explica qual decisão falta."
+  - id: M2-O2
+    invariant: I2
+    level: integration
+    scenario: "Depois de responder D1, approve grava digest idêntico ao SemanticDigest do contrato recarregado."
+  - id: M2-O3
+    invariant: I2
+    level: unit
+    scenario: "Adicionar uma decisão respondida a um contrato aprovado produz E_APPROVAL_STALE; mudar apenas answered_by/answered_at não muda o digest."
+  - id: M2-O4
+    invariant: I3
+    level: unit
+    scenario: "state --to approved sem assinatura humana, ou com digest obsoleto, é recusado e não altera o estado."
+  - id: M2-O5
+    invariant: I3
+    level: unit
+    scenario: "Reabrir para in_review remove approval.human e mantém approval.ai."
+  - id: M2-O6
+    invariant: I3
+    level: unit
+    scenario: "implementing → verified sem digest de evidência é recusado; com evidência é aceito."
+  - id: M2-O7
+    invariant: I4
+    level: unit
+    scenario: "Round-trip do yamlstore altera state e chosen e preserva o cabeçalho $schema, o comentário de linha e a ordem."
+  - id: M2-O8
+    invariant: I5
+    level: unit
+    scenario: "Janela de 5s entre atestação e assinatura emite W_RUBBER_STAMP; janela de 10min não; limiar zero desliga."
+decisions:
+  - id: D1
+    question: "A janela mínima de revisão deve bloquear o gate ou apenas emitir warning?"
+    options: ["apenas warning", "bloquear no tier high"]
+    raised_by: ai
+    raised_at: "2026-12-02T00:00:00Z"
+    consequence: "Define a severidade de W_RUBBER_STAMP e se ele entra no gate do CI."
+  - id: D2
+    question: "Responder uma decisão de um contrato já aprovado deve exigir reabrir, ou pode invalidar a assinatura automaticamente?"
+    options: ["exigir reabrir", "invalidar automaticamente"]
+    raised_by: ai
+    raised_at: "2026-12-02T00:00:00Z"
+    consequence: "Comportamento de `assay contract decide` quando o estado é approved ou além."

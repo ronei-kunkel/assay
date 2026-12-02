@@ -119,16 +119,27 @@ A decision is a product question only a human may answer.
 decisions:
   - id: D1
     question: "Does a retry after a PSP timeout count as a duplicate?"
-    options: ["yes", "no"]
-    chosen: "yes"
+    options: ["counts as duplicate", "counts as new"]
+    chosen: "counts as duplicate"
     raised_by: ai
+    raised_at: 2026-12-02T09:00:00Z
     answered_by: ronei
     answered_at: 2026-12-02T10:14:00Z
     consequence: "O3 added"
 ```
 
-A contract at `approved` or later MUST NOT contain an unanswered decision.
-`chosen` MUST be one of `options` when options are given.
+- A contract at `approved` or later MUST NOT contain an unanswered decision.
+- At `in_review`, an unanswered decision is a warning; below that it is allowed.
+- `chosen` MUST be one of `options` when options are given.
+- `raised_by`/`raised_at` and `answered_by`/`answered_at` are provenance. They are
+  **not** part of the semantic digest; `question`, `options` and `chosen` are.
+- Answering a decision therefore changes the semantic content and invalidates any
+  existing approval.
+- The AI raises decisions (`assay contract raise`); only a human answers them
+  (`assay contract decide --by <human>`).
+- Raising or answering while the contract is `approved` or later MUST be refused;
+  the contract must be reopened first. A silent edit would extend or rewrite a
+  signature that no longer applies.
 
 ### 3.7 Verification
 
@@ -201,7 +212,62 @@ The digest MUST be computed by the tool, never by hand.
 
 Approving with a stale digest is an error `E_APPROVAL_STALE`.
 
-## 5. Binding protocol
+### 4.3 What an approval must contain
+
+- `actor` MUST be present. An anonymous approval is not an approval.
+- `affirmed` MUST be non-empty.
+- `affirmed` MUST include **every** invariant with `criticality: must`. A `must`
+  invariant nobody affirmed was never judged by a human, which is the exact
+  failure this format exists to prevent (`E_MUST_NOT_AFFIRMED`).
+- The contract MUST have no unanswered decision.
+- The digest MUST equal the digest of the semantic content at the moment of
+  signing.
+
+### 4.4 Rubber-stamp detection
+
+The approval window is `approval.human.at - approval.ai.at`, both timestamps
+recorded by the tool. The heuristic threshold is:
+
+```
+max(review_floor_seconds, items * review_seconds_per_item)
+items = len(invariants) + len(decisions) + len(expected_behavior)
+```
+
+A shorter window emits `W_RUBBER_STAMP`. Defaults are 10 seconds per item and a
+30-second floor, configurable in `.assay/config.yaml`; setting
+`review_seconds_per_item: 0` disables it.
+
+This is a heuristic over timestamps the tool cannot authenticate. It raises the
+cost of a rubber stamp; it does not make one impossible, and it does not pretend
+otherwise.
+
+## 5. State machine
+
+```
+draft ──► in_review ──► approved ──► implementing ──► verified ──► reconciled ──► merged
+            │             │              │               │
+            ▼             ▼              ▼               ▼
+          draft       in_review      in_review        in_review
+```
+
+Every state is a claim. A claim is only allowed when the artifact that justifies
+it already exists:
+
+| Transition | Guard |
+|---|---|
+| `draft → in_review` | `approval.ai` present |
+| `in_review → approved` | `approval.ai` and a current `approval.human`; no open decisions |
+| `approved → implementing` | current human approval |
+| `implementing → verified` | current human approval **and** an evidence digest |
+| `verified → reconciled` | evidence digest |
+| `reconciled → merged` | — |
+| any → `in_review` | revokes `approval.human`, keeps `approval.ai` |
+| any → `draft` | clears all approval |
+| any → `abandoned` | requires a reason |
+
+There is no force flag. A refused transition MUST NOT modify the contract.
+
+## 6. Binding protocol
 
 Bindings live in the code, not in the contract.
 
@@ -214,6 +280,10 @@ Go:   // assay:obligation O1
 - Multiple ids are allowed: `// assay:obligation O1, O2`.
 - Directories `.git`, `.assay`, `vendor`, `node_modules`, `testdata` are skipped.
 - An obligation declared by **any** contract in the registry is not an orphan.
+- Obligation ids are **global** across the registry. A duplicate declaration is
+  `E_REGISTRY_OBLIGATION_DUP`, because a binding must resolve to exactly one
+  declaration for selection to be sound. Convention: prefix with the contract
+  suffix, e.g. `M1-O1`.
 
 Two checks are mandatory when binding enforcement is on:
 
@@ -221,10 +291,11 @@ Two checks are mandatory when binding enforcement is on:
 |---|---|---|
 | declared obligation with no binding | `E_OBLIGATION_UNBOUND` | error |
 | binding to an id declared by no contract | `E_BINDING_ORPHAN` | error |
+| obligation id declared by two contracts | `E_REGISTRY_OBLIGATION_DUP` | error |
 | duplicate binding | `W_BINDING_DUP` | warning |
 | no scanner for the repository languages | `W_BINDINGS_UNCHECKED` | warning |
 
-## 6. The declarative delta
+## 7. The declarative delta
 
 `assay contract diff --base <ref>` compares two contracts and reports only the
 declarative difference: state, tier, intent, invariants, obligations, surfaces and
@@ -233,12 +304,14 @@ decisions. It never reads the code diff.
 The delta MUST report an invalidated human approval when the head contract carries
 a digest that does not match its semantic content.
 
-## 7. What this version does not do
+## 8. What this version does not do
 
 - No impact graph, no test selection. `surfaces` is declared, not derived.
 - No mutation testing.
 - No signed evidence bundle.
 - No merge gate beyond contract validation.
+- No cryptographic signature on approvals: identity and timestamps are
+  self-declared. The digest makes tampering evident, not impossible.
 - Go is the only binding scanner.
 
 These are M3–M6. Until then the contract is a validated, signed declaration with a

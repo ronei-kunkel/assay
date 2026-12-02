@@ -53,43 +53,43 @@ invariants:
     statement: "O JSON Schema publicado aceita exatamente o que o validador aceita no nível estrutural."
     rationale: "O editor precisa dar o mesmo sinal que a CLI, senão o humano aprende a ignorar um dos dois."
 obligations:
-  - id: O1
+  - id: M1-O1
     invariant: I1
     level: unit
     scenario: "Um campo YAML desconhecido é rejeitado e o erro nomeia o campo."
-  - id: O2
+  - id: M1-O2
     invariant: I1
     level: unit
     scenario: "Cada violação estrutural (id, tier, estado, referência, duplicata, placeholder, decisão aberta) produz o seu próprio código localizado."
-  - id: O3
+  - id: M1-O3
     invariant: I2
     level: unit
     scenario: "O digest semântico ignora obrigações, superfícies, verificação e ordenação, e muda em qualquer campo semântico."
-  - id: O4
+  - id: M1-O4
     invariant: I2
     level: unit
     scenario: "Contrato aprovado cujo problema de intenção foi editado é rejeitado com E_APPROVAL_STALE."
-  - id: O5
+  - id: M1-O5
     invariant: I3
     level: unit
     scenario: "Obrigação declarada sem nenhum teste vinculado é erro."
-  - id: O6
+  - id: M1-O6
     invariant: I3
     level: unit
     scenario: "Teste anotado vinculado a obrigação não declarada em nenhum contrato é erro."
-  - id: O7
+  - id: M1-O7
     invariant: I4
     level: unit
     scenario: "Diff reporta obrigação alterada, invariante adicionada, obrigação adicionada e aprovação invalidada."
-  - id: O8
+  - id: M1-O8
     invariant: I5
     level: integration
     scenario: "Rodando na raiz deste repositório, `assay contract validate --all --strict` retorna sucesso."
-  - id: O9
+  - id: M1-O9
     invariant: I6
     level: unit
     scenario: "O schema embutido aceita um contrato válido e rejeita um tier inválido."
-  - id: O10
+  - id: M1-O10
     invariant: I3
     level: unit
     scenario: "O scanner encontra anotações em arquivos _test.go, aceita múltiplos ids e ignora arquivos de produção, testdata e diretórios reservados."

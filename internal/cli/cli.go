@@ -2,10 +2,12 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ronei-kunkel/assay/internal/version"
 )
@@ -61,6 +63,54 @@ func Run(args []string, out, errOut io.Writer) int {
 	}
 }
 
+// parseArgs parses flags that may be interleaved with positional arguments.
+//
+// The standard flag package stops at the first positional token, so
+// `assay contract validate changes/x.yaml --strict` would silently treat
+// --strict as a path. Reordering keeps both spellings working.
+func parseArgs(fs *flag.FlagSet, args []string) error {
+	return fs.Parse(permuteForParse(fs, args))
+}
+
+func permuteForParse(fs *flag.FlagSet, args []string) []string {
+	var flags, positional []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			positional = append(positional, arg)
+			continue
+		}
+
+		name := strings.TrimLeft(arg, "-")
+		if strings.Contains(name, "=") {
+			flags = append(flags, arg)
+			continue
+		}
+
+		f := fs.Lookup(name)
+		if f == nil || isBoolFlag(f) {
+			flags = append(flags, arg)
+			continue
+		}
+
+		flags = append(flags, arg)
+		if i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	return append(flags, positional...)
+}
+
+func isBoolFlag(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
+}
+
 func (a *app) usage(w io.Writer) {
 	fmt.Fprint(w, `assay — review the declaration, not the implementation.
 
@@ -73,6 +123,15 @@ usage:
   assay contract new --id <id> --title <title> [--tier low|medium|high] [--problem text]
   assay contract validate [paths...] [--all] [--json] [--strict] [--no-bindings]
   assay contract diff --base <git-ref|file> [paths...] [--all] [--json] [--check]
+
+cooperative approval:
+  assay contract decisions [path] [--json]          the queue a human must answer
+  assay contract raise --id D1 --question "..." [--option a --option b]
+  assay contract decide --id D1 --choose "a" --by <human>
+  assay contract ai-attest --actor <harness/model@rev> [--attestation text]
+  assay contract approve --actor <human> --all-must
+  assay contract state --to <state> [--reason text]
+
   assay schema [--out <path>]
   assay version
 `)
@@ -90,6 +149,18 @@ func (a *app) cmdContract(args []string) int {
 		return a.cmdContractValidate(args[1:])
 	case "diff":
 		return a.cmdContractDiff(args[1:])
+	case "decisions":
+		return a.cmdContractDecisions(args[1:])
+	case "raise":
+		return a.cmdContractRaise(args[1:])
+	case "decide":
+		return a.cmdContractDecide(args[1:])
+	case "ai-attest":
+		return a.cmdContractAttest(args[1:])
+	case "approve":
+		return a.cmdContractApprove(args[1:])
+	case "state":
+		return a.cmdContractState(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay contract: unknown subcommand %q\n", args[0])
 		return ExitUsage

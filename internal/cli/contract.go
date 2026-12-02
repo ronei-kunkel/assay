@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -20,6 +21,55 @@ import (
 
 var errNoTargets = errors.New("no contract specified: pass paths or --all")
 
+// contractResult is one validated contract plus any non-contract findings.
+type contractResult struct {
+	path        string
+	report      *contract.Report
+	parseErrors []string
+}
+
+// detectRegistryDuplicates flags obligation ids declared by more than one
+// contract. Bindings resolve by id, so a duplicate makes resolution ambiguous.
+func (a *app) detectRegistryDuplicates(results []contractResult) {
+	owners := map[string][]string{}
+	seen := map[string]bool{}
+	bySource := map[string]*contract.Report{}
+
+	for _, r := range results {
+		bySource[r.report.Source] = r.report
+		c, err := contract.Load(r.path)
+		if err != nil {
+			continue
+		}
+		for _, ob := range c.Obligations {
+			if ob.ID == "" {
+				continue
+			}
+			key := ob.ID + "\x00" + r.report.Source
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			owners[ob.ID] = append(owners[ob.ID], r.report.Source)
+		}
+	}
+
+	for id, sources := range owners {
+		if len(sources) < 2 {
+			continue
+		}
+		sort.Strings(sources)
+		for _, src := range sources {
+			bySource[src].Add(contract.SeverityError, "E_REGISTRY_OBLIGATION_DUP", "obligations",
+				"obligation id %q is declared by %d contracts: %s", id, len(sources), strings.Join(sources, ", "))
+		}
+	}
+
+	for _, r := range results {
+		r.report.SortFindings()
+	}
+}
+
 func (a *app) cmdContractNew(args []string) int {
 	fs := flag.NewFlagSet("contract new", flag.ContinueOnError)
 	fs.SetOutput(a.err)
@@ -28,7 +78,7 @@ func (a *app) cmdContractNew(args []string) int {
 	tier := fs.String("tier", string(contract.TierLow), "risk tier: low|medium|high")
 	problem := fs.String("problem", "", "the problem this change solves")
 	force := fs.Bool("force", false, "overwrite an existing contract")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
 	}
 
@@ -113,7 +163,7 @@ func (a *app) cmdContractValidate(args []string) int {
 	asJSON := fs.Bool("json", false, "emit machine-readable output")
 	strict := fs.Bool("strict", false, "treat warnings as failures")
 	noBindings := fs.Bool("no-bindings", false, "skip the obligation/test drift check")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
 	}
 
@@ -123,17 +173,20 @@ func (a *app) cmdContractValidate(args []string) int {
 		return ExitUsage
 	}
 
-	type result struct {
-		report      *contract.Report
-		parseErrors []string
-	}
-	var results []result
-	anyBad := false
+	var results []contractResult
 
 	for _, p := range paths {
 		rep, parseErrs := a.validateOne(p, *noBindings)
-		results = append(results, result{rep, parseErrs})
-		if !rep.OK(*strict) {
+		results = append(results, contractResult{path: p, report: rep, parseErrors: parseErrs})
+	}
+
+	// Obligation ids are global across the registry: a binding must resolve to
+	// exactly one declaration, otherwise selection in M3 cannot be sound.
+	a.detectRegistryDuplicates(results)
+
+	anyBad := false
+	for _, r := range results {
+		if !r.report.OK(*strict) {
 			anyBad = true
 		}
 	}
@@ -193,7 +246,7 @@ func (a *app) cmdContractDiff(args []string) int {
 	all := fs.Bool("all", false, "diff every contract in the registry")
 	asJSON := fs.Bool("json", false, "emit machine-readable output")
 	check := fs.Bool("check", false, "fail when an existing human approval was invalidated")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
 	}
 	if strings.TrimSpace(*base) == "" {
@@ -264,23 +317,46 @@ func (a *app) validateOne(path string, noBindings bool) (*contract.Report, []str
 		}}}, nil
 	}
 
-	opts := contract.Options{
-		Registry: a.inRegistry(path, cfg),
-	}
-
-	var parseErrs []string
-	if !noBindings && cfg.Binding.Enforce {
-		bindings, available, errs := a.scan()
-		parseErrs = append(parseErrs, errs...)
-		opts.CheckBindings = true
-		opts.BindingScannerAvailable = available
-		opts.Bindings = bindings
-		opts.KnownObligations = a.knownObligations(cfg)
-	}
+	opts, parseErrs := a.options(cfg, noBindings)
+	opts.Registry = a.inRegistry(path, cfg)
 
 	rep := contract.Validate(c, relTo(a.root, path), opts)
 	rep.SortFindings()
 	return rep, parseErrs
+}
+
+// validateStruct validates an in-memory contract, for commands that mutate the
+// contract before writing it back.
+func (a *app) validateStruct(c *contract.Contract, path string) *contract.Report {
+	cfg, err := config.Load(a.root)
+	if err != nil {
+		return &contract.Report{Source: path, Findings: []contract.Finding{{
+			Severity: contract.SeverityError, Code: "E_CONFIG", Message: err.Error(),
+		}}}
+	}
+	opts, _ := a.options(cfg, false)
+	opts.Registry = a.inRegistry(path, cfg)
+	rep := contract.Validate(c, relTo(a.root, path), opts)
+	rep.SortFindings()
+	return rep
+}
+
+// options builds validation options from repository configuration.
+func (a *app) options(cfg *config.Config, noBindings bool) (contract.Options, []string) {
+	opts := contract.Options{
+		ReviewSecondsPerItem: cfg.Approval.ReviewSecondsPerItem,
+		ReviewFloorSeconds:   cfg.Approval.ReviewFloorSeconds,
+	}
+	if noBindings || !cfg.Binding.Enforce {
+		return opts, nil
+	}
+
+	bindings, available, errs := a.scan()
+	opts.CheckBindings = true
+	opts.BindingScannerAvailable = available
+	opts.Bindings = bindings
+	opts.KnownObligations = a.knownObligations(cfg)
+	return opts, errs
 }
 
 // scanResult memoises the repository scan across contracts in one invocation.

@@ -7,7 +7,7 @@ import (
 	"github.com/ronei-kunkel/assay/internal/contract"
 )
 
-// assay:obligation O7
+// assay:obligation M1-O7
 func TestDiffObligationChanges(t *testing.T) {
 	b := base()
 	h := base()

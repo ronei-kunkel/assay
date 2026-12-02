@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ronei-kunkel/assay/internal/cli"
+	"github.com/ronei-kunkel/assay/internal/contract"
 )
 
 func repoRoot(t *testing.T) string {
@@ -38,7 +39,7 @@ func run(t *testing.T, dir string, args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-// assay:obligation O8
+// assay:obligation M1-O8
 func TestRepositoryPassesOwnGate(t *testing.T) {
 	root := repoRoot(t)
 	code, out, errOut := run(t, root, "contract", "validate", "--all", "--strict")
@@ -144,5 +145,148 @@ func TestValidateJSONOutput(t *testing.T) {
 	}
 	if !strings.Contains(out, `"ok": true`) {
 		t.Fatalf("expected ok=true in JSON output:\n%s", out)
+	}
+}
+
+const flowContract = `apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-flow
+title: "cooperative approval"
+state: draft
+risk:
+  tier: low
+intent:
+  problem: "review needs a human decision"
+  expected_behavior:
+    - "approval requires every decision answered"
+  non_goals:
+    - "nothing else"
+invariants:
+  - id: I1
+    criticality: must
+    statement: "the invariant holds"
+obligations:
+  - id: O1
+    invariant: I1
+    level: unit
+    scenario: "call it once"
+decisions:
+  - id: D1
+    question: "Which way?"
+    options: ["left", "right"]
+    raised_by: ai
+    raised_at: "2026-01-01T00:00:00Z"
+`
+
+const flowConfig = `apiVersion: assay.dev/v1alpha1
+kind: Config
+contracts: changes
+languages: [go]
+binding:
+  enforce: true
+  scanners: [go]
+approval:
+  review_seconds_per_item: 0
+  review_floor_seconds: 0
+`
+
+const flowTest = `package pkg
+
+import "testing"
+
+// assay:obligation O1
+func TestThing(t *testing.T) {}
+`
+
+func TestRepoSchemaIsCurrent(t *testing.T) {
+	root := repoRoot(t)
+	onDisk, err := os.ReadFile(filepath.Join(root, ".assay", "schema.json"))
+	if err != nil {
+		t.Fatalf("read repo schema: %v", err)
+	}
+	if !bytes.Equal(onDisk, contract.SchemaJSON()) {
+		t.Fatal(".assay/schema.json is stale; run `assay schema --out .assay/schema.json`")
+	}
+}
+
+// assay:obligation M2-O1, M2-O2
+func TestCooperativeApprovalFlow(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/flow\n\ngo 1.26.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, dir, "init"); code != 0 {
+		t.Fatalf("init: %s %s", out, errOut)
+	}
+	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(".assay/config.yaml")), []byte(flowConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pkg", "x_test.go"), []byte(flowTest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	contractPath := filepath.Join(dir, "changes", "chg-flow.yaml")
+	if err := os.WriteFile(contractPath, []byte(flowContract), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, out, errOut := run(t, dir, "contract", "validate", "changes/chg-flow.yaml", "--strict"); code != 0 {
+		t.Fatalf("contract invalid: %s\n%s", out, errOut)
+	}
+
+	if code, out, errOut := run(t, dir, "contract", "ai-attest", "changes/chg-flow.yaml", "--actor", "test/ai@rev"); code != 0 {
+		t.Fatalf("ai-attest: %s\n%s", out, errOut)
+	}
+
+	code, out, errOut := run(t, dir, "contract", "approve", "changes/chg-flow.yaml", "--actor", "ronei", "--all-must")
+	if code != cli.ExitFindings {
+		t.Fatalf("approved with an open decision (exit %d):\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "still open") {
+		t.Fatalf("refusal did not explain the open decision:\n%s", errOut)
+	}
+
+	if code, out, errOut := run(t, dir, "contract", "decide", "changes/chg-flow.yaml", "--id", "D1", "--choose", "left", "--by", "ronei"); code != 0 {
+		t.Fatalf("decide: %s\n%s", out, errOut)
+	}
+
+	if code, out, errOut := run(t, dir, "contract", "approve", "changes/chg-flow.yaml", "--actor", "ronei", "--all-must"); code != 0 {
+		t.Fatalf("approve: %s\n%s", out, errOut)
+	}
+
+	c, err := contract.Load(contractPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.State != contract.StateApproved {
+		t.Fatalf("state is %q, want approved", c.State)
+	}
+	if c.Approval == nil || c.Approval.AI == nil || c.Approval.Human == nil {
+		t.Fatalf("approval block is incomplete: %+v", c.Approval)
+	}
+	if c.Approval.Human.Actor != "ronei" {
+		t.Fatalf("actor is %q", c.Approval.Human.Actor)
+	}
+	if got, want := c.Approval.Human.Digest, contract.SemanticDigest(c); got != want {
+		t.Fatalf("digest is not bound to the semantic content:\n got %s\nwant %s", got, want)
+	}
+	if len(c.Decisions) != 1 || c.Decisions[0].Chosen != "left" {
+		t.Fatalf("decision was not persisted: %+v", c.Decisions)
+	}
+
+	// The signature must not survive a semantic edit.
+	raw, err := os.ReadFile(contractPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(raw), "review needs a human decision", "a different problem", 1)
+	if err := os.WriteFile(contractPath, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = run(t, dir, "contract", "validate", "changes/chg-flow.yaml")
+	if code != cli.ExitFindings || !strings.Contains(out, "E_APPROVAL_STALE") {
+		t.Fatalf("editing intent did not invalidate the signature (exit %d):\n%s", code, out)
 	}
 }

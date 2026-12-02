@@ -48,7 +48,7 @@ func hasCode(rep *contract.Report, code string) bool {
 	return false
 }
 
-// assay:obligation O1
+// assay:obligation M1-O1
 func TestDecodeRejectsUnknownField(t *testing.T) {
 	const doc = `apiVersion: assay.dev/v1alpha1
 kind: ChangeContract
@@ -80,7 +80,7 @@ bogus: 1
 	}
 }
 
-// assay:obligation O2
+// assay:obligation M1-O2
 func TestValidateStructuralViolations(t *testing.T) {
 	if rep := validate(base()); !rep.OK(true) {
 		t.Fatalf("base contract is not clean: %+v", rep.Findings)
@@ -134,7 +134,7 @@ func TestValidateStructuralViolations(t *testing.T) {
 	}
 }
 
-// assay:obligation O3
+// assay:obligation M1-O3
 func TestSemanticDigestScope(t *testing.T) {
 	original := contract.SemanticDigest(base())
 
@@ -187,7 +187,7 @@ func TestSemanticDigestScope(t *testing.T) {
 	})
 }
 
-// assay:obligation O4
+// assay:obligation M1-O4
 func TestStaleApprovalRejected(t *testing.T) {
 	approved := func() *contract.Contract {
 		c := base()
@@ -224,7 +224,7 @@ func TestStaleApprovalRejected(t *testing.T) {
 	}
 }
 
-// assay:obligation O5
+// assay:obligation M1-O5
 func TestObligationWithoutBinding(t *testing.T) {
 	opts := contract.Options{
 		CheckBindings:           true,
@@ -244,7 +244,7 @@ func TestObligationWithoutBinding(t *testing.T) {
 	}
 }
 
-// assay:obligation O6
+// assay:obligation M1-O6
 func TestOrphanBinding(t *testing.T) {
 	opts := contract.Options{
 		CheckBindings:           true,
@@ -261,7 +261,7 @@ func TestOrphanBinding(t *testing.T) {
 	}
 }
 
-// assay:obligation O9
+// assay:obligation M1-O9
 func TestSchemaAcceptsContracts(t *testing.T) {
 	compiler := jsonschema.NewCompiler()
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(contract.SchemaJSON()))
@@ -286,6 +286,30 @@ func TestSchemaAcceptsContracts(t *testing.T) {
 	}
 	if err := sch.Validate(inst); err != nil {
 		t.Fatalf("published schema rejects a valid contract: %v", err)
+	}
+
+	// Exercise every optional block, so schema drift is caught here rather than
+	// by a user whose editor rejects a field the CLI accepts.
+	full := approved()
+	full.Decisions = []contract.Decision{{
+		ID: "D1", Question: "q?", Options: []string{"a", "b"}, Chosen: "a",
+		RaisedBy: "ai", RaisedAt: "2026-01-01T00:00:00Z",
+		AnsweredBy: "ronei", AnsweredAt: "2026-01-01T00:01:00Z",
+		Consequence: "adds O2",
+	}}
+	full.Observab = contract.Observability{Metrics: []string{"m"}, Alerts: []string{"a"}, Logs: []string{"l"}}
+	full.Rollout = contract.Rollout{Strategy: "canary", Rollback: "flag off"}
+	full.Verification = contract.Verification{
+		Policy:   contract.TierHigh,
+		Coverage: &contract.Coverage{ChangedLines: 0.9, Source: "lcov"},
+		Mutation: &contract.Mutation{Scope: "changed_lines", Score: 0.9, Killed: 9, Survived: 1, Justified: 1, Untested: 0, Comparator: ">="},
+		Static:   &contract.Static{SAST: 0, SCA: 0, Secrets: 0},
+		Evidence: &contract.Evidence{Bundle: "b.json", Digest: "sha256:0", Tree: "sha256:0", At: "2026-01-01T00:00:00Z"},
+	}
+	data, _ = json.Marshal(full)
+	inst, _ = jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	if err := sch.Validate(inst); err != nil {
+		t.Fatalf("published schema rejects a fully populated contract: %v", err)
 	}
 
 	// The schema must also reject the things the Go validator rejects at the

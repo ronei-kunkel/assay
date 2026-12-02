@@ -32,6 +32,16 @@ type Config struct {
 	Contracts  string   `yaml:"contracts" json:"contracts"`
 	Languages  []string `yaml:"languages" json:"languages"`
 	Binding    Binding  `yaml:"binding" json:"binding"`
+	Approval   Approval `yaml:"approval" json:"approval"`
+}
+
+// Approval controls the evidence required of a human signature.
+type Approval struct {
+	// ReviewSecondsPerItem is the minimum plausible reading time per semantic
+	// item. Zero disables the rubber-stamp heuristic.
+	ReviewSecondsPerItem int `yaml:"review_seconds_per_item" json:"review_seconds_per_item"`
+	// ReviewFloorSeconds is the minimum window regardless of item count.
+	ReviewFloorSeconds int `yaml:"review_floor_seconds" json:"review_floor_seconds"`
 }
 
 // Binding controls the obligation/test drift check.
@@ -51,6 +61,7 @@ func Default() *Config {
 		Contracts:  "changes",
 		Languages:  nil,
 		Binding:    Binding{Enforce: true, Scanners: []string{"go"}},
+		Approval:   Approval{ReviewSecondsPerItem: 10, ReviewFloorSeconds: 30},
 	}
 }
 

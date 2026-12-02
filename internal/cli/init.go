@@ -18,7 +18,7 @@ func (a *app) cmdInit(args []string) int {
 	force := fs.Bool("force", false, "overwrite existing files")
 	var langs stringList
 	fs.Var(&langs, "lang", "language to enable (repeatable); auto-detected when omitted")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
 	}
 

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Severity is how much a finding matters.
@@ -109,6 +110,11 @@ type Options struct {
 	// contract registry. A test that binds to an id declared by any contract is
 	// not an orphan.
 	KnownObligations map[string]bool
+
+	// ReviewSecondsPerItem and ReviewFloorSeconds configure the rubber-stamp
+	// heuristic. A zero per-item value disables it.
+	ReviewSecondsPerItem int
+	ReviewFloorSeconds   int
 }
 
 var (
@@ -135,7 +141,7 @@ func Validate(c *Contract, source string, opts Options) *Report {
 	r.checkSurfaces(c)
 	r.checkDecisions(c)
 	r.checkVerification(c)
-	r.checkApproval(c)
+	r.checkApproval(c, opts)
 	if opts.CheckBindings {
 		r.checkBindings(c, opts)
 	}
@@ -381,10 +387,11 @@ func (r *Report) checkDecisions(c *Contract) {
 		}
 
 		if d.Chosen == "" {
-			if c.State.AtLeast(StateApproved) {
+			switch {
+			case c.State.AtLeast(StateApproved):
 				r.Add(SeverityError, "E_DECISION_UNANSWERED", p+".chosen",
 					"decision %q is unanswered; a contract cannot be approved with open decisions", d.ID)
-			} else {
+			case c.State.AtLeast(StateInReview):
 				r.Add(SeverityWarning, "W_DECISION_UNANSWERED", p+".chosen",
 					"decision %q must be answered before approval", d.ID)
 			}
@@ -425,7 +432,7 @@ func (r *Report) checkVerification(c *Contract) {
 	}
 }
 
-func (r *Report) checkApproval(c *Contract) {
+func (r *Report) checkApproval(c *Contract, opts Options) {
 	if c.State.AtLeast(StateInReview) {
 		if c.Approval == nil || c.Approval.AI == nil {
 			r.Add(SeverityError, "E_AI_ATTESTATION_MISSING", "approval.ai",
@@ -453,17 +460,64 @@ func (r *Report) checkApproval(c *Contract) {
 			r.Add(SeverityError, "E_AFFIRMED_EMPTY", "approval.human.affirmed",
 				"a human approval must name the invariants the person actually affirmed")
 		}
+		affirmed := map[string]bool{}
 		for i, id := range c.Approval.Human.Affirmed {
+			affirmed[id] = true
 			if _, ok := c.InvariantByID(id); !ok {
 				r.Add(SeverityError, "E_AFFIRMED_UNKNOWN", fmt.Sprintf("approval.human.affirmed[%d]", i),
 					"affirms unknown invariant %q", id)
 			}
 		}
+		// A must invariant nobody affirmed was never judged by a human. That is
+		// the exact failure this format exists to prevent.
+		for i, inv := range c.Invariants {
+			if inv.Criticality == CriticalityMust && !affirmed[inv.ID] && len(c.Approval.Human.Affirmed) > 0 {
+				r.Add(SeverityError, "E_MUST_NOT_AFFIRMED", fmt.Sprintf("invariants[%d]", i),
+					"invariant %q is criticality must but the approval does not affirm it", inv.ID)
+			}
+		}
+
+		r.checkRubberStamp(c, opts)
 	}
 
 	if c.Approval != nil && c.Approval.Human != nil && c.Approval.Human.Actor == "" {
 		r.Add(SeverityError, "E_APPROVAL_ACTOR", "approval.human.actor",
 			"an approval without an identity is not an approval")
+	}
+}
+
+// checkRubberStamp flags an approval that followed the machine attestation too
+// quickly to have involved reading. It is a heuristic built from real
+// timestamps, not a self-reported timer, and can be disabled in configuration.
+func (r *Report) checkRubberStamp(c *Contract, opts Options) {
+	if opts.ReviewSecondsPerItem <= 0 {
+		return
+	}
+	if c.Approval == nil || c.Approval.AI == nil || c.Approval.Human == nil {
+		return
+	}
+	aiAt, err := time.Parse(time.RFC3339, c.Approval.AI.At)
+	if err != nil {
+		return
+	}
+	humanAt, err := time.Parse(time.RFC3339, c.Approval.Human.At)
+	if err != nil {
+		return
+	}
+
+	items := len(c.Invariants) + len(c.Decisions) + len(c.Intent.ExpectedBehavior)
+	if items < 1 {
+		items = 1
+	}
+	threshold := time.Duration(items*opts.ReviewSecondsPerItem) * time.Second
+	if floor := time.Duration(opts.ReviewFloorSeconds) * time.Second; threshold < floor {
+		threshold = floor
+	}
+
+	if elapsed := humanAt.Sub(aiAt); elapsed < threshold {
+		r.Add(SeverityWarning, "W_RUBBER_STAMP", "approval.human.at",
+			"approved %s after the machine attestation for %d semantic item(s); a review window shorter than %s is hard to defend",
+			elapsed.Round(time.Second), items, threshold)
 	}
 }
 

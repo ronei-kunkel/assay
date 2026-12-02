@@ -88,6 +88,51 @@ test bound to an obligation that no contract declares.
 The link lives in the code on purpose. Renaming or moving a test does not touch the
 contract, and the contract stays short enough to review.
 
+## Cooperative approval
+
+The AI proposes. The human signs. The machine enforces that the human only ever
+signs meaning it actually saw.
+
+```sh
+assay contract decisions changes/chg-0001-add-retry.yaml
+```
+
+```text
+chg-0001-add-retry · in_review · 1 open decision(s)
+
+  [open    ] D1 (raised by ai, 2h ago)
+      Does a retry after a PSP timeout count as a duplicate?
+      options: counts as duplicate | counts as new
+      consequence: adds O3 (concurrency obligation) if duplicates
+      → assay contract decide --id D1 --choose "<option>"
+```
+
+The full flow:
+
+```sh
+assay contract ai-attest --actor "harness/model@rev" --attestation "impact: 3 packages; adversary closed 2 gaps"
+assay contract decide   --id D1 --choose "counts as duplicate" --by ronei
+assay contract approve  --actor ronei --all-must
+assay contract state    --to implementing
+```
+
+What the guards refuse, on purpose:
+
+- `approve` **fails** while any decision is open.
+- `approve` **fails** unless every `must` invariant is explicitly affirmed.
+- `state --to implemented`-style leaps **fail**; `verified` requires an evidence
+  digest that does not exist yet (that is M5).
+- `verified` without evidence is refused rather than assumed.
+- Editing intent, an invariant, risk or a decision after approval produces
+  `E_APPROVAL_STALE`; the only way forward is an explicit reopen, which revokes
+  the signature.
+- Approving seconds after the attestation emits `W_RUBBER_STAMP`, computed from
+  the two real timestamps — not from a self-reported timer.
+
+Editing through the CLI preserves the file: comments, the `$schema` header and
+key order survive. Contract files are read by humans; the tool does not rewrite
+them into something else.
+
 ## Commands
 
 | Command | Purpose |
@@ -96,6 +141,12 @@ contract, and the contract stays short enough to review.
 | `assay contract new` | Create a draft contract that fails validation until filled |
 | `assay contract validate --all --strict` | Structural, semantic and binding checks |
 | `assay contract diff --base <ref>` | Declarative delta, designed for a PR body |
+| `assay contract decisions` | The queue of product questions a human must answer |
+| `assay contract raise` | The AI adds a question for the human |
+| `assay contract decide` | The human answers one question |
+| `assay contract ai-attest` | The machine records what it derived and falsified |
+| `assay contract approve` | The human signs the semantic digest |
+| `assay contract state --to` | Guarded lifecycle transitions |
 | `assay schema` | Print the JSON Schema |
 
 Exit codes: `0` ok, `1` findings, `2` usage error.
@@ -131,19 +182,24 @@ narrower and checkable:
    not extend the signature; semantic edits revoke it.
 4. **No unmarked placeholders.** `TODO` in a semantic field is an error, so an
    unfinished contract can never be approved.
+5. **No open questions at approval.** A contract with an unanswered decision
+   cannot be approved, so nobody signs an unresolved product question.
+6. **Rubber stamps are visible.** An approval that follows the machine attestation
+   faster than the contract can plausibly be read is flagged, using real
+   timestamps.
 
 What is still ahead (tracked in the roadmap): impact-graph test selection,
 diff-scoped mutation testing, signed evidence bundles, and the state machine that
-blocks implementation before approval. Until those land, `assay` validates and
-diffs declarations — it does not yet gate a merge.
+blocks implementation before approval. Until those land, `assay` validates,
+approves and diffs declarations — it does not yet gate a merge.
 
 ## Roadmap
 
 | Milestone | State |
 |---|---|
 | M1 — contract, validation, digest, bindings, delta | done |
-| M2 — cooperative approval, decision queue | next |
-| M3 — impact graph and fail-closed test selection | planned |
+| M2 — cooperative approval, decision queue, state machine | done |
+| M3 — impact graph and fail-closed test selection | next |
 | M4 — diff-scoped mutation testing | planned |
 | M5 — hash-bound evidence, tier policy, gate | planned |
 | M6 — state machine, CI gate, `next --json` | planned |

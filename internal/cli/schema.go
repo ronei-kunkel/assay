@@ -12,7 +12,7 @@ func (a *app) cmdSchema(args []string) int {
 	fs := flag.NewFlagSet("schema", flag.ContinueOnError)
 	fs.SetOutput(a.err)
 	out := fs.String("out", "", "write the schema to this path instead of stdout")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
 	}
 

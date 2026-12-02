@@ -212,6 +212,7 @@ type Decision struct {
 	Options     []string `yaml:"options,omitempty" json:"options,omitempty"`
 	Chosen      string   `yaml:"chosen,omitempty" json:"chosen,omitempty"`
 	RaisedBy    string   `yaml:"raised_by,omitempty" json:"raised_by,omitempty"`
+	RaisedAt    string   `yaml:"raised_at,omitempty" json:"raised_at,omitempty"`
 	AnsweredBy  string   `yaml:"answered_by,omitempty" json:"answered_by,omitempty"`
 	AnsweredAt  string   `yaml:"answered_at,omitempty" json:"answered_at,omitempty"`
 	Consequence string   `yaml:"consequence,omitempty" json:"consequence,omitempty"`
