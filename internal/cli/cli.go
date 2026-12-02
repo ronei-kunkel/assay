@@ -66,6 +66,10 @@ func Run(args []string, out, errOut io.Writer) int {
 		return a.cmdGate(args[1:])
 	case "evidence":
 		return a.cmdEvidence(args[1:])
+	case "graph":
+		return a.cmdGraph(args[1:])
+	case "next":
+		return a.cmdNext(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay: unknown command %q\n\n", args[0])
 		a.usage(a.err)
@@ -161,6 +165,14 @@ evidence:
 
   assay evidence verify <bundle> [--contract <path>] [--current]
       recompute a bundle's digest and its binding to the contract and tree
+
+  assay graph refresh [--dir <module>]
+      record runtime edges (which tests executed which packages) for selection
+
+workflow:
+  assay next [path] [--json]
+      the next legal action, with a ready-to-run command; blocked actions say
+      why. A harness needs to know nothing else.
 
   assay schema [--out <path>]
   assay version

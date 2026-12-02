@@ -64,7 +64,7 @@ func (a *app) cmdVerify(args []string) int {
 		fmt.Fprintf(a.err, "assay verify: %v\n", err)
 		return ExitFindings
 	}
-	graph, err := impact.LoadGraph(a.root)
+	graph, err := a.loadImpactGraph(a.root)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay verify: %v\n", err)
 		return ExitFindings

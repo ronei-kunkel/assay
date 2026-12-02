@@ -275,6 +275,38 @@ fingerprint: writing evidence must not invalidate the evidence. It binds the
 contract by **semantic digest**, so mechanical changes (`state`, `verification`)
 are allowed while any change in meaning breaks the binding.
 
+## Driving an agent
+
+The workflow is a state machine with an API. Any harness, any model, asks the
+same question:
+
+```json
+$ assay next changes/chg-0001-discount.yaml --json
+{
+  "contract": "chg-0001-discount",
+  "state": "approved",
+  "summary": "approved: the meaning is signed, the evidence is not",
+  "allowed": [
+    { "action": "state:implementing", "command": "assay contract state … --to implementing",
+      "reason": "start the implementation" },
+    { "action": "verify", "command": "assay verify …", "reason": "measure the selected tests" }
+  ],
+  "blocked": [
+    { "action": "state:verified", "reason": "approved → implementing → verified" }
+  ]
+}
+```
+
+Every offered action is legal at that instant; every blocked action carries the
+reason. The harness never has to know the CLI, and the CLI refuses illegal steps
+even when the harness tries. Prompts are advisory; this is enforcement.
+
+With no contract, `next` answers `contract:new`: a change starts with a
+declaration, never with code.
+
+The CI check is the backstop: whatever the harness did, `.github/workflows/assay.yml`
+re-runs validation and the gate on the committed tree.
+
 ## Commands
 
 | Command | Purpose |
@@ -294,6 +326,8 @@ are allowed while any change in meaning breaks the binding.
 | `assay verify` | Run the tier policy and write a hash-bound evidence bundle |
 | `assay gate` | Judge approved contracts against their evidence |
 | `assay evidence verify` | Recompute a bundle's digest and bindings |
+| `assay graph refresh` | Record runtime edges (which tests executed which packages) |
+| `assay next` | The next legal action, with a ready-to-run command |
 | `assay schema` | Print the JSON Schema |
 
 Exit codes: `0` ok, `1` findings, `2` usage error.
@@ -342,11 +376,13 @@ narrower and checkable:
 9. **Evidence is bound and tamper-evident.** A bundle carries a digest over its
    own content, the contract's semantic digest, and a fingerprint of the tree it
    measured. Editing the evidence, the meaning, or the code breaks the binding.
+10. **Illegal steps are refused by the tool, not by the prompt.** Any harness can
+    ask `next` what is legal; none can approve, verify or advance state without
+    the artifacts that justify it.
 
-What is still ahead (tracked in the roadmap): `next --json` as the state machine
-API, coverage-based dynamic edges, and cryptographic signatures on bundles.
-Until then the chain is tamper-evident but not tamper-proof: the digest is not a
-signature.
+The remaining gap is cryptographic, not procedural: digests are tamper-evident
+but not tamper-proof. Sigstore-signed bundles and approvals are the next step,
+along with adapters for other languages.
 
 ## Roadmap
 
@@ -357,7 +393,11 @@ signature.
 | M3 — impact graph and fail-closed test selection | done |
 | M4 — diff-scoped mutation testing | done |
 | M5 — evidence bundle, tier policy, contract gate | done |
-| M6 — `next --json`, coverage edges, CI gate | next |
+| M6 — `next --json`, runtime edges, CI gate | done |
+
+Beyond M6: cryptographic signatures (sigstore), and adapters for languages other
+than Go. The protocol is language-agnostic; only the graph, runner and mutator
+adapters are not.
 
 ## Development
 

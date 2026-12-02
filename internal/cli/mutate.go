@@ -43,7 +43,7 @@ func (a *app) cmdMutate(args []string) int {
 		return ExitFindings
 	}
 
-	graph, err := impact.LoadGraph(root)
+	graph, err := a.loadImpactGraph(root)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay mutate: %v\n", err)
 		return ExitFindings

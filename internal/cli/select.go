@@ -40,7 +40,7 @@ func (a *app) cmdSelect(args []string) int {
 		return ExitFindings
 	}
 
-	graph, err := impact.LoadGraph(root)
+	graph, err := a.loadImpactGraph(root)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay select: %v\n", err)
 		return ExitFindings

@@ -39,6 +39,10 @@ type Graph struct {
 
 	byDir   map[string]*Package
 	reverse map[string][]string
+
+	// dynamic holds edges discovered at runtime: a package that a test package
+	// exercised without importing (reflection, init, plugin wiring).
+	dynamic map[string][]string
 }
 
 // NewGraph builds a graph from explicit packages. Used by adapters and tests.
@@ -83,9 +87,48 @@ func (g *Graph) index() {
 	}
 }
 
-// Importers returns the packages that directly import importPath.
+// SetDynamic records runtime edges: exercised package -> test packages that
+// executed it.
+func (g *Graph) SetDynamic(edges map[string][]string) {
+	g.dynamic = make(map[string][]string, len(edges))
+	for exercised, testPackages := range edges {
+		g.dynamic[exercised] = sortedUnique(testPackages)
+	}
+}
+
+// Importers returns every package that can reach importPath: static importers
+// plus packages whose tests exercised it at runtime.
 func (g *Graph) Importers(importPath string) []string {
-	return append([]string(nil), g.reverse[importPath]...)
+	merged := append([]string(nil), g.reverse[importPath]...)
+	merged = append(merged, g.dynamic[importPath]...)
+	return sortedUnique(merged)
+}
+
+// HasStaticEdge reports whether `to` imports `from` (or its tests do).
+func (g *Graph) HasStaticEdge(from, to string) bool {
+	for _, s := range g.reverse[from] {
+		if s == to {
+			return true
+		}
+	}
+	return false
+}
+
+// EdgeKind reports whether the edge from -> to is justified by a static import
+// or only by observed execution.
+func (g *Graph) EdgeKind(from, to string) string {
+	for _, d := range g.dynamic[from] {
+		if d != to {
+			continue
+		}
+		for _, s := range g.reverse[from] {
+			if s == to {
+				return "static"
+			}
+		}
+		return "dynamic"
+	}
+	return "static"
 }
 
 // PackageForFile returns the package a file belongs to. Files inside a

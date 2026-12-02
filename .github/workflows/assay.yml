@@ -1,0 +1,36 @@
+name: assay
+
+# The check that should be required by branch protection.
+#
+# It reads artifacts, never the agent's claims: contracts are validated, and
+# every contract that claims readiness is judged against its own evidence.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: build assay
+        run: go build -o bin/assay ./cmd/assay
+
+      - name: validate contracts
+        run: ./bin/assay contract validate --all --strict
+
+      - name: gate
+        run: ./bin/assay gate --all

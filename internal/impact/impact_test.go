@@ -227,3 +227,51 @@ func TestEmptySelectionIsJSONFriendly(t *testing.T) {
 		}
 	}
 }
+
+// assay:obligation M6-O4
+func TestDynamicEdgesSelectWithoutImports(t *testing.T) {
+	g := impact.NewGraph("/repo", "example.com/m", []*impact.Package{
+		{ImportPath: "example.com/m/core", Dir: "/repo/core"},
+		{ImportPath: "example.com/m/harness", Dir: "/repo/harness", TestFiles: []string{"h_test.go"}},
+	})
+
+	// Nothing imports core, so a static graph selects nothing.
+	if rep := impact.Select(g, []string{"/repo/core/core.go"}); len(rep.Selected) != 0 {
+		t.Fatalf("static-only selection included %v", selectedNames(rep))
+	}
+
+	// The harness exercised core at runtime without importing it.
+	g.SetDynamic(map[string][]string{"example.com/m/core": {"example.com/m/harness"}})
+
+	rep := impact.Select(g, []string{"/repo/core/core.go"})
+	if len(rep.Selected) != 1 || rep.Selected[0].Package != "example.com/m/harness" {
+		t.Fatalf("dynamic edge did not select the harness: %v", selectedNames(rep))
+	}
+	if rep.Selected[0].Via != "dynamic" {
+		t.Fatalf("selection is not marked dynamic: %q", rep.Selected[0].Via)
+	}
+	if !strings.Contains(rep.Markdown(), "_runtime_") {
+		t.Fatalf("markdown does not mark a runtime edge:\n%s", rep.Markdown())
+	}
+}
+
+// assay:obligation M6-O5
+func TestDynamicGraphCurrent(t *testing.T) {
+	d := &impact.DynamicGraph{Tree: "git:a", Dirty: false, Changes: "sha256:x"}
+	if !d.Current("git:a", false, "sha256:x") {
+		t.Fatal("matching fingerprint reported stale")
+	}
+	for _, stale := range []struct {
+		tree    string
+		dirty   bool
+		changes string
+	}{
+		{"git:b", false, "sha256:x"},
+		{"git:a", true, "sha256:x"},
+		{"git:a", false, "sha256:y"},
+	} {
+		if d.Current(stale.tree, stale.dirty, stale.changes) {
+			t.Fatalf("a changed fingerprint was accepted: %+v", stale)
+		}
+	}
+}

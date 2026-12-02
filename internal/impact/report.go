@@ -103,6 +103,13 @@ func (r *Report) relPath(abs string) string {
 }
 
 func markdownReason(s Selection) string {
+	if s.Via == "dynamic" && len(s.Path) > 1 {
+		chain := make([]string, len(s.Path))
+		for i, p := range s.Path {
+			chain[i] = "`" + p + "`"
+		}
+		return strings.Join(chain, " → ") + " _runtime_"
+	}
 	if len(s.Path) > 1 {
 		chain := make([]string, len(s.Path))
 		for i, p := range s.Path {

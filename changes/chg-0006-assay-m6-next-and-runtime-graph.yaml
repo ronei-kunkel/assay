@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0006-assay-m6-next-and-runtime-graph
+title: "A state machine any harness can drive, and edges the compiler cannot see"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [correctness, governance]
+intent:
+  problem: >-
+    Prompts não são garantia. Um harness fraco pode pular o plano, e um modelo
+    pode implementar antes da aprovação se a única defesa for a boa vontade. Ao
+    mesmo tempo, a seleção de testes depende de imports, e código alcançado por
+    reflection ou wiring de init fica invisível.
+  expected_behavior:
+    - "`assay next --json` responde com as ações legais no estado atual, cada uma com um comando pronto, e com o motivo de cada ação bloqueada."
+    - "Um contrato em draft não oferece approve nem implement; em in_review exige aprovação; em approved bloqueia verified direto."
+    - "`assay graph refresh` grava as arestas de execução observadas, vinculadas ao fingerprint da árvore medida."
+    - "`assay select` usa arestas dinâmicas quando o grafo está atual, e marca a seleção resultante como runtime."
+    - "Grafo dinâmico obsoleto é ignorado com aviso explícito, nunca aplicado em silêncio."
+  non_goals:
+    - "Não executa o harness; apenas define o que é legal."
+    - "Não assina o grafo dinâmico; o vínculo é por fingerprint."
+    - "Não cobre linguagens além de Go."
+surfaces:
+  components: [cli, impact]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "`assay next` só oferece ações legais no estado atual, com comando pronto, e explica cada bloqueio."
+    rationale: "Se o próximo passo não é consultável, o harness vai inventar um."
+  - id: I2
+    criticality: must
+    statement: "Arestas dinâmicas ampliam a seleção e são marcadas como runtime, nunca confundidas com import estático."
+    rationale: "Ampliar o escopo é seguro; esconder por que ele foi ampliado não é."
+  - id: I3
+    criticality: must
+    statement: "Grafo dinâmico obsoleto é ignorado com aviso explícito."
+    rationale: "Execução antiga descreve comportamento antigo."
+  - id: I4
+    criticality: should
+    statement: "O refresh grava o fingerprint da árvore medida, tornando a obsolescência detectável."
+    rationale: "Sem vínculo, não há como saber se o grafo ainda vale."
+obligations:
+  - id: M6-O1
+    invariant: I1
+    level: integration
+    scenario: "Contrato em draft: next exige ai-attest, não oferece approve/implement e bloqueia implement com motivo."
+  - id: M6-O2
+    invariant: I1
+    level: integration
+    scenario: "Após ai-attest, next exige approve e mantém implement bloqueado."
+  - id: M6-O3
+    invariant: I1
+    level: integration
+    scenario: "Após approve, next oferece state:implementing e bloqueia state:verified; em implementing exige verify."
+  - id: M6-O4
+    invariant: I2
+    level: unit
+    scenario: "Sem import estático, um pacote com teste só é selecionado depois de SetDynamic, com Via=dynamic e marcador _runtime_ no relatório."
+  - id: M6-O5
+    invariant: I3
+    level: integration
+    scenario: "Depois do refresh, alterar o código faz select avisar que o grafo está obsoleto; Current rejeita tree, dirty e changes divergentes."
+  - id: M6-O6
+    invariant: I4
+    level: integration
+    scenario: "`graph refresh` num módulo com dois pacotes grava a aresta core→app e um fingerprint que corresponde à árvore atual."

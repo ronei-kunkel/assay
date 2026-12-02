@@ -3,3 +3,7 @@
 *.test
 *.out
 coverage.*
+
+# assay generated artifacts (bind to a tree; regenerate, do not commit)
+.assay/dynamic-graph.json
+.assay/evidence/

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ronei-kunkel/assay/internal/cli"
 	"github.com/ronei-kunkel/assay/internal/contract"
+	"github.com/ronei-kunkel/assay/internal/evidence"
 	"github.com/ronei-kunkel/assay/internal/impact"
 	"github.com/ronei-kunkel/assay/internal/mutation"
 )
@@ -683,5 +684,185 @@ func TestGatePendingIsNotBlocked(t *testing.T) {
 	}
 	if !strings.Contains(out, "pending") {
 		t.Fatalf("draft was not reported as pending:\n%s", out)
+	}
+}
+
+type nextStepDoc struct {
+	Action  string `json:"action"`
+	Command string `json:"command"`
+	Reason  string `json:"reason"`
+}
+
+type nextDoc struct {
+	State    string        `json:"state"`
+	Summary  string        `json:"summary"`
+	Allowed  []nextStepDoc `json:"allowed"`
+	Required []nextStepDoc `json:"required"`
+	Blocked  []nextStepDoc `json:"blocked"`
+}
+
+func nextOf(t *testing.T, dir string, args ...string) nextDoc {
+	t.Helper()
+	code, out, errOut := run(t, dir, args...)
+	if code != 0 {
+		t.Fatalf("next failed (%d):\n%s\n%s", code, out, errOut)
+	}
+	var doc nextDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("next output is not JSON: %v\n%s", err, out)
+	}
+	return doc
+}
+
+func hasAction(list []nextStepDoc, action string) bool {
+	for _, s := range list {
+		if s.Action == action {
+			return true
+		}
+	}
+	return false
+}
+
+const nextContract = `apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-next
+title: "state machine api"
+state: draft
+risk:
+  tier: low
+intent:
+  problem: "an agent needs to know the next legal step"
+  expected_behavior:
+    - "value returns one"
+  non_goals:
+    - "nothing else"
+invariants:
+  - id: I1
+    criticality: must
+    statement: "value is one"
+obligations:
+  - id: O1
+    invariant: I1
+    level: unit
+    scenario: "value() is 1"
+`
+
+// assay:obligation M6-O1, M6-O2, M6-O3
+func TestNextStateMachine(t *testing.T) {
+	dir := t.TempDir()
+	write := writeTree(t, dir)
+	write("go.mod", "module example.com/m\n\ngo 1.26\n")
+	write("pkg/p.go", "package pkg\n\nfunc Value() int { return 1 }\n")
+	write("pkg/p_test.go", "package pkg\n\nimport \"testing\"\n\n// assay:obligation O1\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n")
+	write("changes/chg-next.yaml", nextContract)
+
+	draft := nextOf(t, dir, "next", "changes/chg-next.yaml", "--json")
+	if draft.State != "draft" {
+		t.Fatalf("state %q", draft.State)
+	}
+	if !hasAction(draft.Required, "ai-attest") {
+		t.Fatalf("a draft does not require attestation: %+v", draft.Required)
+	}
+	if hasAction(draft.Allowed, "approve") || hasAction(draft.Allowed, "implement") {
+		t.Fatalf("a draft offers illegal actions: %+v", draft.Allowed)
+	}
+	if !hasAction(draft.Blocked, "implement") {
+		t.Fatalf("a draft does not block implementation: %+v", draft.Blocked)
+	}
+
+	if code, out, errOut := run(t, dir, "contract", "ai-attest", "changes/chg-next.yaml", "--actor", "test/ai"); code != 0 {
+		t.Fatalf("attest: %s %s", out, errOut)
+	}
+	review := nextOf(t, dir, "next", "changes/chg-next.yaml", "--json")
+	if review.State != "in_review" {
+		t.Fatalf("state %q", review.State)
+	}
+	if !hasAction(review.Required, "approve") {
+		t.Fatalf("in review without a required approval: %+v", review.Required)
+	}
+	if !hasAction(review.Blocked, "implement") {
+		t.Fatalf("in review does not block implementation: %+v", review.Blocked)
+	}
+
+	if code, out, errOut := run(t, dir, "contract", "approve", "changes/chg-next.yaml", "--actor", "ronei", "--all-must"); code != 0 {
+		t.Fatalf("approve: %s %s", out, errOut)
+	}
+	approved := nextOf(t, dir, "next", "changes/chg-next.yaml", "--json")
+	if approved.State != "approved" {
+		t.Fatalf("state %q", approved.State)
+	}
+	if !hasAction(approved.Allowed, "state:implementing") {
+		t.Fatalf("approved does not offer implementing: %+v", approved.Allowed)
+	}
+	if !hasAction(approved.Blocked, "state:verified") {
+		t.Fatalf("approved does not block a direct jump to verified: %+v", approved.Blocked)
+	}
+
+	if code, out, errOut := run(t, dir, "contract", "state", "changes/chg-next.yaml", "--to", "implementing"); code != 0 {
+		t.Fatalf("implementing: %s %s", out, errOut)
+	}
+	implementing := nextOf(t, dir, "next", "changes/chg-next.yaml", "--json")
+	if implementing.State != "implementing" {
+		t.Fatalf("state %q", implementing.State)
+	}
+	if !hasAction(implementing.Required, "verify") {
+		t.Fatalf("implementing without verification does not require it: %+v", implementing.Required)
+	}
+	if hasAction(implementing.Allowed, "state:verified") {
+		t.Fatalf("verified offered without evidence: %+v", implementing.Allowed)
+	}
+}
+
+// assay:obligation M6-O5, M6-O6
+func TestDynamicGraphRefreshAndStaleness(t *testing.T) {
+	dir := t.TempDir()
+	write := writeTree(t, dir)
+	write("go.mod", "module example.com/m\n\ngo 1.26\n")
+	write("core/core.go", "package core\n\nfunc Value() int { return 1 }\n")
+	write("core/core_test.go", "package core\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n")
+	write("app/app.go", "package app\n\nimport \"example.com/m/core\"\n\nfunc Run() int { return core.Value() }\n")
+	write("app/app_test.go", "package app\n\nimport \"testing\"\n\nfunc TestRun(t *testing.T) {\n\tif Run() != 1 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n")
+	gitDo(t, dir, "init", "-q", "-b", "main")
+	gitDo(t, dir, "add", "-A")
+	gitDo(t, dir, "commit", "-q", "-m", "base")
+
+	code, out, errOut := run(t, dir, "graph", "refresh")
+	if code != 0 {
+		t.Fatalf("graph refresh failed (%d):\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "dynamic edges") {
+		t.Fatalf("refresh did not report edges:\n%s", out)
+	}
+
+	dg, err := impact.LoadDynamic(filepath.Join(dir, ".assay", "dynamic-graph.json"))
+	if err != nil {
+		t.Fatalf("dynamic graph not written: %v", err)
+	}
+	found := false
+	for _, testPkg := range dg.Edges["example.com/m/core"] {
+		if testPkg == "example.com/m/app" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("core was not recorded as exercised by app: %+v", dg.Edges)
+	}
+
+	fp, err := evidence.ComputeFingerprint(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dg.Current(fp.Tree, fp.Dirty, fp.Changes) {
+		t.Fatal("freshly written graph is already stale")
+	}
+
+	// Moving the code must make the recorded graph stale, and select must say so.
+	write("core/core.go", "package core\n\nfunc Value() int { return 2 }\n")
+	code, out, errOut = run(t, dir, "select", "--base", "HEAD", "--json")
+	if code != 0 {
+		t.Fatalf("select failed on a stale graph (%d):\n%s", code, out)
+	}
+	if !strings.Contains(errOut, "stale") {
+		t.Fatalf("a stale dynamic graph was used silently:\n%s", errOut)
 	}
 }

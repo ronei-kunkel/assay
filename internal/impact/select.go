@@ -18,6 +18,8 @@ type Selection struct {
 	Reason  string   `json:"reason"`
 	Path    []string `json:"path,omitempty"`
 	Tests   []string `json:"tests,omitempty"`
+	// Via is "changed", "static" or "dynamic": what justified this selection.
+	Via string `json:"via,omitempty"`
 }
 
 // Report is the auditable result of an impact analysis.
@@ -146,9 +148,11 @@ func Select(g *Graph, changed []string) *Report {
 			}
 			if d == 0 {
 				sel.Reason = "changed"
+				sel.Via = "changed"
 			} else {
 				sel.Path = witnessPath(name, changedSet, pred)
 				sel.Reason = strings.Join(sel.Path, " → ")
+				sel.Via = g.EdgeKind(pred[name], name)
 			}
 			rep.Selected = append(rep.Selected, sel)
 		}

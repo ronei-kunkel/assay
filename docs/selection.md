@@ -56,6 +56,20 @@ changed package → importer → … → selected package
 
 That chain is part of the output. A selection without a reason is a bug.
 
+## 4.1 Runtime edges
+
+Static imports are not the whole graph. Reflection, `init()` side effects and
+plugin wiring create dependencies the compiler never records.
+
+`assay graph refresh` runs every test package with `-coverpkg=./...` and records
+`exercised package -> test packages that executed it`. `assay select` merges
+those edges when the recorded fingerprint matches the current tree, and marks
+the selection `via: dynamic`. Otherwise the graph is ignored with a warning.
+
+A dynamic edge can only *expand* the selection — it never removes a static edge.
+It is attributed as `_runtime_` in the report, so the reviewer can tell why a
+package was selected without an import.
+
 ## 5. Widening
 
 Widening selects **every test package in the module** and lists each reason.
