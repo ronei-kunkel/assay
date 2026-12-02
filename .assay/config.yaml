@@ -1,0 +1,10 @@
+# assay repository configuration
+apiVersion: assay.dev/v1alpha1
+kind: Config
+contracts: changes
+languages:
+  - go
+binding:
+  enforce: true
+  scanners:
+    - go

@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0001-assay-m1-change-contract
+title: "Change Contract: the declarative review surface, with semantic approval"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [security, data-integrity]
+intent:
+  problem: >-
+    Revisores precisam ler a implementação para julgar uma mudança. Isso torna a
+    revisão um gargalo e desloca a atenção para o como em vez do o quê. Sem um
+    artefato declarativo confiável, não há como revisar a declaração e confiar que
+    ela corresponde ao comportamento entregue.
+  expected_behavior:
+    - "`assay contract validate --all --strict` falha com um finding localizado para cada violação estrutural ou semântica."
+    - "Editar um campo mecânico após a aprovação preserva a assinatura humana; editar intenção, invariante, risco ou decisão a invalida."
+    - "Todo obligation declarado tem ao menos um teste anotado com `// assay:obligation <id>`, e nenhuma anotação aponta para obligation inexistente."
+    - "`assay contract diff --base <ref>` produz um delta declarativo em markdown que um revisor lê sem abrir o código."
+  non_goals:
+    - "Não implementa seleção de testes por grafo de impacto (M3)."
+    - "Não emite bundle de evidência assinado (M5)."
+    - "Não bloqueia merge no CI além da validação do próprio contrato (M6)."
+surfaces:
+  components: [contract, binding, config, scaffold, cli]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "Todo contrato que decodifica é aceito sem findings de erro, ou rejeitado com um finding localizado para cada violação."
+    rationale: "Um artefato que falha silenciosamente não pode ser superfície de revisão."
+  - id: I2
+    criticality: must
+    statement: "A aprovação humana é vinculada apenas ao conteúdo semântico: edições mecânicas a preservam, edições em intenção ou invariantes a invalidam."
+    rationale: "Sem isso, a assinatura humana vira carimbo que se estende a texto que ninguém leu."
+  - id: I3
+    criticality: must
+    statement: "Declaração e código não podem divergir em nenhuma das duas direções."
+    rationale: "Obrigação sem teste é promessa vazia; teste que reivindica obrigação inexistente é evidência órfã."
+  - id: I4
+    criticality: should
+    statement: "O delta declarativo é computável apenas a partir dos artefatos e legível por um revisor."
+    rationale: "É o produto: a diferença que o revisor precisa julgar."
+  - id: I5
+    criticality: must
+    statement: "A ferramenta passa no próprio gate que impõe aos outros."
+    rationale: "Uma ferramenta de confiança que não se verifica não merece confiança."
+  - id: I6
+    criticality: should
+    statement: "O JSON Schema publicado aceita exatamente o que o validador aceita no nível estrutural."
+    rationale: "O editor precisa dar o mesmo sinal que a CLI, senão o humano aprende a ignorar um dos dois."
+obligations:
+  - id: O1
+    invariant: I1
+    level: unit
+    scenario: "Um campo YAML desconhecido é rejeitado e o erro nomeia o campo."
+  - id: O2
+    invariant: I1
+    level: unit
+    scenario: "Cada violação estrutural (id, tier, estado, referência, duplicata, placeholder, decisão aberta) produz o seu próprio código localizado."
+  - id: O3
+    invariant: I2
+    level: unit
+    scenario: "O digest semântico ignora obrigações, superfícies, verificação e ordenação, e muda em qualquer campo semântico."
+  - id: O4
+    invariant: I2
+    level: unit
+    scenario: "Contrato aprovado cujo problema de intenção foi editado é rejeitado com E_APPROVAL_STALE."
+  - id: O5
+    invariant: I3
+    level: unit
+    scenario: "Obrigação declarada sem nenhum teste vinculado é erro."
+  - id: O6
+    invariant: I3
+    level: unit
+    scenario: "Teste anotado vinculado a obrigação não declarada em nenhum contrato é erro."
+  - id: O7
+    invariant: I4
+    level: unit
+    scenario: "Diff reporta obrigação alterada, invariante adicionada, obrigação adicionada e aprovação invalidada."
+  - id: O8
+    invariant: I5
+    level: integration
+    scenario: "Rodando na raiz deste repositório, `assay contract validate --all --strict` retorna sucesso."
+  - id: O9
+    invariant: I6
+    level: unit
+    scenario: "O schema embutido aceita um contrato válido e rejeita um tier inválido."
+  - id: O10
+    invariant: I3
+    level: unit
+    scenario: "O scanner encontra anotações em arquivos _test.go, aceita múltiplos ids e ignora arquivos de produção, testdata e diretórios reservados."
