@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ronei-kunkel/assay/internal/config"
+	"github.com/ronei-kunkel/assay/internal/lang"
 	"github.com/ronei-kunkel/assay/internal/version"
 )
 
@@ -27,6 +29,22 @@ type app struct {
 
 	scanned             *scanResult
 	registryObligations map[string]bool
+	langAdapter         lang.Adapter
+}
+
+// adapter returns the language adapter for this repository.
+func (a *app) adapter() lang.Adapter {
+	if a.langAdapter == nil {
+		cfg, _ := config.Load(a.root)
+		a.langAdapter = lang.For(a.root, cfg)
+	}
+	return a.langAdapter
+}
+
+// adapterFor returns the adapter for an explicit root (used by --dir).
+func adapterFor(root string) lang.Adapter {
+	cfg, _ := config.Load(root)
+	return lang.For(root, cfg)
 }
 
 // Run dispatches a command line and returns the process exit code.

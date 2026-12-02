@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -150,15 +149,4 @@ func Save(root string, cfg *Config) error {
 	}
 	header := "# assay repository configuration\n"
 	return os.WriteFile(path, append([]byte(header), buf.Bytes()...), 0o644)
-}
-
-// SupportsBindingCheck reports whether at least one configured scanner is
-// known to this binary.
-func (c *Config) SupportsBindingCheck() bool {
-	for _, s := range c.Binding.Scanners {
-		if strings.EqualFold(s, "go") {
-			return true
-		}
-	}
-	return false
 }

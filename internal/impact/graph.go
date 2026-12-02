@@ -26,6 +26,14 @@ type Package struct {
 	GoFiles    []string
 	TestFiles  []string
 	Imports    []string
+
+	// Files lists the source files of the node, repository-relative. It is used
+	// by file-level graphs (TypeScript), where a directory holds many modules.
+	Files []string
+
+	// TestNames, when set, is used instead of parsing the test files. File-level
+	// adapters already have the file in memory and know their own syntax.
+	TestNames []string
 }
 
 // HasTests reports whether the package contributes a test binary.
@@ -38,6 +46,7 @@ type Graph struct {
 	Packages   map[string]*Package
 
 	byDir   map[string]*Package
+	byFile  map[string]*Package
 	reverse map[string][]string
 
 	// dynamic holds edges discovered at runtime: a package that a test package
@@ -62,11 +71,16 @@ func NewGraph(rootDir, modulePath string, packages []*Package) *Graph {
 
 func (g *Graph) index() {
 	g.byDir = make(map[string]*Package, len(g.Packages))
+	g.byFile = make(map[string]*Package)
 	for _, p := range g.Packages {
 		// First write wins; build-tag variants sharing a directory are rare and
 		// any of them is an acceptable attribution target.
 		if _, ok := g.byDir[p.Dir]; !ok {
 			g.byDir[p.Dir] = p
+		}
+		for _, f := range p.Files {
+			abs := filepath.Join(g.RootDir, filepath.FromSlash(f))
+			g.byFile[abs] = p
 		}
 	}
 
@@ -135,7 +149,11 @@ func (g *Graph) EdgeKind(from, to string) string {
 // subdirectory such as testdata are attributed to the nearest ancestor package,
 // because they are consumed by that package's tests.
 func (g *Graph) PackageForFile(abs string) *Package {
-	dir := filepath.Dir(filepath.Clean(abs))
+	abs = filepath.Clean(abs)
+	if p, ok := g.byFile[abs]; ok {
+		return p
+	}
+	dir := filepath.Dir(abs)
 	for {
 		if p, ok := g.byDir[dir]; ok {
 			return p

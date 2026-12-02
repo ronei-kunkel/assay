@@ -37,6 +37,12 @@ func (a *app) cmdMutate(args []string) int {
 		root = filepath.Clean(p)
 	}
 
+	if !adapterFor(root).SupportsMutation() {
+		fmt.Fprintf(a.err, "assay mutate: mutation is not implemented for %s yet; the tier policy will report it as not measured\n",
+			adapterFor(root).Name())
+		return ExitFindings
+	}
+
 	changed, err := gitChangedFiles(root, *base)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay mutate: %v\n", err)

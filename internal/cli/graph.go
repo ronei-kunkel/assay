@@ -153,7 +153,7 @@ func dynamicGraphPath(root string) string {
 // still matches the tree, merges its edges. A stale runtime graph is ignored
 // loudly: silence would look like it was applied.
 func (a *app) loadImpactGraph(root string) (*impact.Graph, error) {
-	g, err := impact.LoadGraph(root)
+	g, err := adapterFor(root).Graph(root)
 	if err != nil {
 		return nil, err
 	}

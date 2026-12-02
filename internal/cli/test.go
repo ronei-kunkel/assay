@@ -125,7 +125,12 @@ func (a *app) cmdTest(args []string) int {
 		a.printTestSelection(selection, c.ID, *base)
 	}
 
-	passed, output := runSelectedTests(root, packages, *timeout, a.out, a.err, *asJSON)
+	bin, args, cmdErr := adapterFor(root).TestCommand(root, selection)
+	if cmdErr != nil {
+		fmt.Fprintf(a.err, "assay test: %v\n", cmdErr)
+		return ExitFindings
+	}
+	passed, output := runCommand(root, bin, args, *timeout, a.out, a.err, *asJSON)
 
 	if *asJSON {
 		data, _ := json.MarshalIndent(struct {
@@ -228,12 +233,11 @@ func (a *app) printTestSelection(sel *impact.Report, contractID, base string) {
 	fmt.Fprintln(a.out)
 }
 
-func runSelectedTests(root string, packages []string, timeout time.Duration, out, errOut io.Writer, capture bool) (bool, string) {
+func runCommand(root, bin string, args []string, timeout time.Duration, out, errOut io.Writer, capture bool) (bool, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout+2*time.Minute)
 	defer cancel()
 
-	args := append([]string{"test", "-count=1", "-timeout=" + timeout.String()}, packages...)
-	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = root
 
 	if capture {

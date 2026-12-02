@@ -58,7 +58,7 @@ func (a *app) cmdInit(args []string) int {
 	created = append(created, creation{contract.SchemaRelPath, schemaPath})
 
 	policyPath := filepath.Join(a.root, policy.File)
-	if err := policy.Save(a.root, policy.Default()); err != nil {
+	if err := policy.Save(a.root, policy.DefaultFor(detected)); err != nil {
 		fmt.Fprintf(a.err, "assay: %v\n", err)
 		return ExitFindings
 	}

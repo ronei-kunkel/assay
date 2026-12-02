@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ronei-kunkel/assay/internal/binding"
 	"github.com/ronei-kunkel/assay/internal/config"
 	"github.com/ronei-kunkel/assay/internal/contract"
 	"github.com/ronei-kunkel/assay/internal/scaffold"
@@ -384,18 +383,10 @@ func (a *app) scan() ([]contract.TestBinding, bool, []string) {
 	}
 	a.scanned.done = true
 
-	cfg, err := config.Load(a.root)
-	if err != nil || !cfg.SupportsBindingCheck() {
-		return nil, false, nil
-	}
-	res, err := binding.ScanGo(a.root)
-	if err != nil {
-		a.scanned.parseErrs = append(a.scanned.parseErrs, err.Error())
-		return nil, true, a.scanned.parseErrs
-	}
-	a.scanned.bindings = res.Bindings
+	bindings, warnings := a.adapter().Bindings(a.root)
+	a.scanned.bindings = bindings
+	a.scanned.parseErrs = warnings
 	a.scanned.available = true
-	a.scanned.parseErrs = append(a.scanned.parseErrs, res.ParseErrors...)
 	return a.scanned.bindings, true, a.scanned.parseErrs
 }
 

@@ -108,7 +108,7 @@ func Select(g *Graph, changed []string, options ...Option) *Report {
 				Package: p.ImportPath,
 				Dir:     p.Dir,
 				Reason:  "widened: " + rep.WidenReasons[0],
-				Tests:   collectTests(p),
+				Tests:   testsOf(p),
 			})
 		}
 	} else {
@@ -123,14 +123,14 @@ func Select(g *Graph, changed []string, options ...Option) *Report {
 				rep.Skipped = append(rep.Skipped, Selection{
 					Package: p.ImportPath,
 					Dir:     p.Dir,
-					Tests:   collectTests(p),
+					Tests:   testsOf(p),
 				})
 				continue
 			}
 			sel := Selection{
 				Package: p.ImportPath,
 				Dir:     p.Dir,
-				Tests:   collectTests(p),
+				Tests:   testsOf(p),
 			}
 			if d == 0 {
 				sel.Reason = "changed"
@@ -207,6 +207,13 @@ func witnessPath(target string, sources map[string]bool, pred map[string]string)
 		out[len(reversed)-1-i] = v
 	}
 	return out
+}
+
+func testsOf(p *Package) []string {
+	if len(p.TestNames) > 0 {
+		return append([]string(nil), p.TestNames...)
+	}
+	return collectTests(p)
 }
 
 // collectTests lists the top-level test functions a package would run.

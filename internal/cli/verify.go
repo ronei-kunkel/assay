@@ -54,6 +54,7 @@ func (a *app) cmdVerify(args []string) int {
 		fmt.Fprintf(a.err, "assay verify: %v\n", err)
 		return ExitFindings
 	}
+	adapter := a.adapter()
 
 	pol, err := policy.Load(a.root)
 	if err != nil {
@@ -103,9 +104,18 @@ func (a *app) cmdVerify(args []string) int {
 	testsPassed := true
 	var profile map[string]map[int]bool
 	if len(packages) > 0 {
-		testOutput, testsPassed = runGoTest(a.root, packages, profilePath)
-		if data, err := os.ReadFile(profilePath); err == nil {
-			profile = evidence.ParseCoverage(data)
+		if adapter.SupportsCoverage() {
+			testOutput, testsPassed = runGoTest(a.root, packages, profilePath)
+			if data, err := os.ReadFile(profilePath); err == nil {
+				profile = evidence.ParseCoverage(data)
+			}
+		} else {
+			bin, args, cmdErr := adapter.TestCommand(a.root, selection)
+			if cmdErr != nil {
+				fmt.Fprintf(a.err, "assay verify: %v\n", cmdErr)
+				return ExitFindings
+			}
+			testOutput, testsPassed = runCaptured(a.root, bin, args, 30*time.Minute)
 		}
 	}
 
@@ -122,7 +132,7 @@ func (a *app) cmdVerify(args []string) int {
 	}
 
 	var mutReport *mutation.Report
-	if req.MutationMin != nil && !*skipMutation && testsPassed {
+	if req.MutationMin != nil && adapter.SupportsMutation() && !*skipMutation && testsPassed {
 		mutants, sources, generated, err := collectMutants(a.root, *base, changed)
 		if err != nil {
 			fmt.Fprintf(a.err, "assay verify: %v\n", err)
@@ -147,15 +157,7 @@ func (a *app) cmdVerify(args []string) int {
 		}
 	}
 
-	var goFiles []string
-	for _, abs := range changed {
-		if strings.HasSuffix(abs, ".go") && strings.HasSuffix(abs, "_test.go") == false {
-			if _, err := os.Stat(abs); err == nil {
-				goFiles = append(goFiles, relTo(a.root, abs))
-			}
-		}
-	}
-	checks := runChecks(a.root, packages, goFiles)
+	checks := adapter.Checks(a.root, selection)
 
 	bundlePath := *outPath
 	if bundlePath == "" {
@@ -390,38 +392,14 @@ func changedLineSets(root, base string, changed []string) (map[string]map[int]bo
 	return out, nil
 }
 
-func runChecks(root string, packages, goFiles []string) []evidence.CheckRecord {
-	var out []evidence.CheckRecord
-	if len(packages) > 0 {
-		out = append(out, runCheck(root, "go vet", "go", append([]string{"vet"}, packages...)...))
-	}
-	if len(goFiles) > 0 {
-		out = append(out, runCheck(root, "gofmt", "gofmt", append([]string{"-l"}, goFiles...)...))
-	}
-	return out
-}
-
-func runCheck(root, name, tool string, args ...string) evidence.CheckRecord {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+// runCaptured runs a command and returns its output and success.
+func runCaptured(root, bin string, args []string, timeout time.Duration) (string, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-
-	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
-	text := strings.TrimSpace(string(out))
-	findings := 0
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) != "" {
-			findings++
-		}
-	}
-
-	rec := evidence.CheckRecord{Name: name, Status: "pass", Findings: findings}
-	if err != nil || findings > 0 {
-		rec.Status = "fail"
-		rec.Detail = truncateOutput(text, 500)
-	}
-	return rec
+	return string(out), err == nil
 }
 
 func truncateOutput(s string, max int) string {

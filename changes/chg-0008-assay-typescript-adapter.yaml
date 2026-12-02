@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0008-assay-typescript-adapter
+title: "A TypeScript adapter that does not pretend to measure more than it can"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [portability, correctness]
+intent:
+  problem: >-
+    O protocolo é agnóstico de linguagem, mas o grafo, o binding e o runner não.
+    Sem um segundo adapter, a promessa "qualquer linguagem" é só arquitetura no
+    papel.
+  expected_behavior:
+    - "Um repositório TypeScript é detectado e passa a usar o adapter de TS em select, test, validate e verify."
+    - "O grafo é por arquivo: mudar src/money.ts seleciona os testes que o importam transitivamente, e não testes de módulos irmãos."
+    - "A anotação `// assay:obligation O1` acima de test()/it() vira binding, com as duas direções de drift verificadas."
+    - "A execução usa vitest ou jest do projeto e propaga falha; sem runner, o comando falha com instrução."
+    - "O adapter não inventa cobertura nem mutação: verify registra apenas os testes executados e o tier medium/high falha por falta de medição."
+  non_goals:
+    - "Não implementa mutação para TypeScript; o mutador é o próximo passo."
+    - "Não mede cobertura de TS."
+    - "Não resolve caminhos de tsconfig (paths/aliases); apenas imports relativos."
+surfaces:
+  components: [lang, typescript, cli, impact]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "O grafo de TypeScript é por arquivo: uma mudança é atribuída ao módulo exato e seleciona seus importadores transitivos com teste."
+    rationale: "Agrupar por diretório atribuiria a mudança a módulos irmãos que não a importam."
+  - id: I2
+    criticality: must
+    statement: "O binding de TypeScript lê a anotação no arquivo de teste e é verificado nas duas direções, como em Go."
+    rationale: "Sem binding, o contrato não tem teste; com binding só de ida, teste órfão passa."
+  - id: I3
+    criticality: must
+    statement: "A execução usa o runner do projeto e propaga falha; sem runner suportado, falha em vez de passar."
+    rationale: "Um runner ausente não pode virar sucesso silencioso."
+  - id: I4
+    criticality: must
+    statement: "O adapter não declara capacidades que não implementa: sem mutador, o tier que exige mutação falha."
+    rationale: "Passar por omissão num tier alto seria o oposto do que a ferramenta promete."
+  - id: I5
+    criticality: should
+    statement: "A escolha de adapter é explícita na configuração e detectável pelos marcadores do repositório."
+    rationale: "Polyglot precisa de uma decisão explícita, não de um palpite."
+obligations:
+  - id: M8-O1
+    invariant: I1
+    level: unit
+    scenario: "src/money.ts ← src/refund.ts ← src/refund.test.ts: mudar money seleciona só refund.test e pula util.test; node_modules não é varrido; o caminho testemunha tem 3 nós."
+  - id: M8-O2
+    invariant: I2
+    level: unit
+    scenario: "Anotação antes de test('...') produz binding com arquivo e nome do teste; sem anotação, nenhum binding."
+  - id: M8-O3
+    invariant: I3
+    level: unit
+    scenario: "Sem node_modules/.bin/{vitest,jest} o comando falha; com vitest os args são `run <arquivo>`; com jest são apenas os arquivos."
+  - id: M8-O4
+    invariant: I5
+    level: unit
+    scenario: "go.mod seleciona go, package.json seleciona typescript, e languages na config vence a detecção."
+  - id: M8-O5
+    invariant: I4
+    level: integration
+    scenario: "Fluxo completo em repo TS: init detecta typescript, test executa o runner com o arquivo selecionado, falha propaga, mutate recusa, verify grava evidência tests-only e medium bloqueia com E_MUTATION_MISSING."

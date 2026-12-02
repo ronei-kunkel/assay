@@ -72,6 +72,44 @@ func Default() *Policy {
 	}
 }
 
+// DefaultFor returns defaults that match the repository's languages. A Go
+// repository gets Go checks; a TypeScript repository does not get checks it
+// cannot run, and starts with no mutation requirement because no TypeScript
+// mutator exists yet.
+func DefaultFor(languages []string) *Policy {
+	hasGo, hasTS := false, false
+	for _, l := range languages {
+		switch strings.ToLower(strings.TrimSpace(l)) {
+		case "go":
+			hasGo = true
+		case "typescript", "ts", "javascript", "js":
+			hasTS = true
+		}
+	}
+	if hasGo || !hasTS {
+		return Default()
+	}
+	return &Policy{
+		APIVersion: APIVersion,
+		Kind:       Kind,
+		Tiers: map[string]Tier{
+			"low": {
+				CoverageMin: f(0),
+			},
+			"medium": {
+				CoverageMin: f(0.70),
+				MutationMin: f(0.70),
+			},
+			"high": {
+				CoverageMin:    f(0.80),
+				MutationMin:    f(0.90),
+				RequireWaivers: true,
+				ForbidWidened:  true,
+			},
+		},
+	}
+}
+
 // Load reads .assay/policy.yaml, falling back to the defaults.
 func Load(root string) (*Policy, error) {
 	path := filepath.Join(root, File)

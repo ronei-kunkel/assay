@@ -326,6 +326,18 @@ The prepush hook is installed with `assay init --hooks`; the server-side hook is
 `examples/git/pre-receive`. See `docs/ci.md` for the required-check setup and
 `docs/harness.md` for what the agent is allowed to do.
 
+## Languages
+
+Selection is language-agnostic in shape and language-specific in the adapter.
+
+| Language | Graph | Bindings | Execution | Coverage | Mutation |
+|---|---|---|---|---|---|
+| Go | package | yes | `go test` | yes | yes |
+| TypeScript | file | yes | `vitest` / `jest` | — | — |
+
+`assay mutate` on TypeScript fails on purpose, so a tier that requires mutation
+blocks instead of passing without a measurement. See `docs/typescript.md`.
+
 ## Commands
 
 | Command | Purpose |
@@ -418,10 +430,11 @@ along with adapters for other languages.
 | M5 — evidence bundle, tier policy, contract gate | done |
 | M6 — `next --json`, runtime edges, CI gate | done |
 | M7 — required contract, `base`, `test`, hooks, harness pack | done |
+| M8 — TypeScript adapter: graph, bindings, execution | done |
 
-Beyond M7: cryptographic signatures (sigstore), and adapters for languages other
-than Go. The protocol is language-agnostic; only the graph, runner and mutator
-adapters are not.
+Beyond M8: a TypeScript mutator and coverage, cryptographic signatures (sigstore),
+and adapters for more languages. The protocol is language-agnostic; only the
+graph, runner and mutator adapters are not.
 
 ## Development
 
