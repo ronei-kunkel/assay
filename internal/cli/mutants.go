@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"sort"
-	"strings"
 
+	"github.com/ronei-kunkel/assay/internal/impact"
 	"github.com/ronei-kunkel/assay/internal/mutation"
 )
 
@@ -16,43 +15,28 @@ type mutationTarget struct {
 	scope mutation.Scope
 }
 
-// collectMutants builds the mutant set for a changeset.
-func collectMutants(root, base string, changed []string) ([]mutation.Mutant, map[string][]byte, int, error) {
-	var targets []mutationTarget
+// mutationTargets lists the changed source files that may be mutated, with the
+// new-side line scope of each.
+func mutationTargets(root, base string, changed []string, graph *impact.Graph) (map[string]mutation.Scope, error) {
+	out := map[string]mutation.Scope{}
 	for _, abs := range changed {
-		if !strings.HasSuffix(abs, ".go") || strings.HasSuffix(abs, "_test.go") {
+		rel := relTo(root, abs)
+		if impact.IsTestPath(rel) {
 			continue
 		}
 		if _, err := os.Stat(abs); err != nil {
 			continue // deleted: nothing left to mutate
 		}
-		rel := relTo(root, abs)
+		if graph.PackageForFile(abs) == nil {
+			continue // not attributable; widening handles the selection
+		}
 		scope, err := changedScope(root, base, rel)
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, err
 		}
-		targets = append(targets, mutationTarget{rel: rel, abs: abs, scope: scope})
+		out[rel] = scope
 	}
-	sort.Slice(targets, func(i, j int) bool { return targets[i].rel < targets[j].rel })
-
-	sources := map[string][]byte{}
-	var mutants []mutation.Mutant
-	generated := 0
-	for _, t := range targets {
-		src, err := os.ReadFile(t.abs)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		sources[t.rel] = src
-
-		found, err := mutation.Generate(t.rel, src, t.scope)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		generated += len(found)
-		mutants = append(mutants, found...)
-	}
-	return mutants, sources, generated, nil
+	return out, nil
 }
 
 // changedScope returns the new-side lines a file changed, or all lines for a

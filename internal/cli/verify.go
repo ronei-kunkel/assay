@@ -15,6 +15,7 @@ import (
 	"github.com/ronei-kunkel/assay/internal/contract"
 	"github.com/ronei-kunkel/assay/internal/evidence"
 	"github.com/ronei-kunkel/assay/internal/impact"
+	"github.com/ronei-kunkel/assay/internal/lang"
 	"github.com/ronei-kunkel/assay/internal/mutation"
 	"github.com/ronei-kunkel/assay/internal/policy"
 	"github.com/ronei-kunkel/assay/internal/version"
@@ -99,15 +100,15 @@ func (a *app) cmdVerify(args []string) int {
 	}
 	defer os.RemoveAll(tmp)
 
-	profilePath := filepath.Join(tmp, "coverage.out")
 	testOutput := ""
 	testsPassed := true
-	var profile map[string]map[int]bool
+	coveredLines := map[string]map[int]bool{}
 	if len(packages) > 0 {
-		if adapter.SupportsCoverage() {
-			testOutput, testsPassed = runGoTest(a.root, packages, profilePath)
-			if data, err := os.ReadFile(profilePath); err == nil {
-				profile = evidence.ParseCoverage(data)
+		if coverer, ok := adapter.(lang.Coverer); ok {
+			coveredLines, testOutput, testsPassed, err = coverer.Coverage(a.root, selection, tmp)
+			if err != nil {
+				fmt.Fprintf(a.err, "assay verify: %v\n", err)
+				return ExitFindings
 			}
 		} else {
 			bin, args, cmdErr := adapter.TestCommand(a.root, selection)
@@ -119,12 +120,12 @@ func (a *app) cmdVerify(args []string) int {
 		}
 	}
 
-	lineSets, err := changedLineSets(a.root, *base, changed)
+	lineSets, err := changedLineSets(a.root, *base, changed, graph)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay verify: %v\n", err)
 		return ExitFindings
 	}
-	covered, total := evidence.ChangedCoverage(profile, graph.ModulePath, lineSets)
+	covered, total := evidence.LinesCoverage(coveredLines, lineSets)
 	coverage := evidence.CoverageSummary{
 		ChangedLines: evidence.Ratio(covered, total),
 		Covered:      covered,
@@ -132,28 +133,34 @@ func (a *app) cmdVerify(args []string) int {
 	}
 
 	var mutReport *mutation.Report
-	if req.MutationMin != nil && adapter.SupportsMutation() && !*skipMutation && testsPassed {
-		mutants, sources, generated, err := collectMutants(a.root, *base, changed)
+	if mutator, ok := adapter.(lang.Mutator); ok && req.MutationMin != nil && !*skipMutation && testsPassed {
+		targets, err := mutationTargets(a.root, *base, changed, graph)
 		if err != nil {
 			fmt.Fprintf(a.err, "assay verify: %v\n", err)
 			return ExitFindings
 		}
-		if *maxMutants > 0 && len(mutants) > *maxMutants {
-			mutants = mutants[:*maxMutants]
-		}
-		if len(mutants) > 0 {
-			runner := mutation.Runner{RootDir: a.root, Packages: packages, Timeout: *timeout}
-			results, err := runner.Run(mutants, sources)
+		if len(targets) > 0 {
+			mutants, sources, generated, err := mutator.GenerateMutants(a.root, targets)
 			if err != nil {
 				fmt.Fprintf(a.err, "assay verify: %v\n", err)
 				return ExitFindings
 			}
-			mutReport = mutation.NewReport(results)
-			mutReport.Base = *base
-			mutReport.Packages = packages
-			mutReport.Generated = generated
-			mutReport.MaxMutants = *maxMutants
-			mutReport.Truncated = generated > len(mutants)
+			if *maxMutants > 0 && len(mutants) > *maxMutants {
+				mutants = mutants[:*maxMutants]
+			}
+			if len(mutants) > 0 {
+				results, err := mutator.RunMutants(a.root, mutants, sources, selection, *timeout)
+				if err != nil {
+					fmt.Fprintf(a.err, "assay verify: %v\n", err)
+					return ExitFindings
+				}
+				mutReport = mutation.NewReport(results)
+				mutReport.Base = *base
+				mutReport.Packages = packages
+				mutReport.Generated = generated
+				mutReport.MaxMutants = *maxMutants
+				mutReport.Truncated = generated > len(mutants)
+			}
 		}
 	}
 
@@ -342,30 +349,22 @@ func (a *app) printVerification(c *contract.Contract, b *evidence.Bundle, bundle
 	}
 }
 
-func runGoTest(root string, packages []string, profilePath string) (string, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer cancel()
-
-	args := append([]string{"test", "-count=1", "-coverprofile=" + profilePath}, packages...)
-	cmd := exec.CommandContext(ctx, "go", args...)
-	cmd.Dir = root
-	out, err := cmd.CombinedOutput()
-	return string(out), err == nil
-}
-
 // changedLineSets maps each changed source file to the substantive lines the
 // changeset touched. Blank lines and full-line comments are excluded: they can
 // never be executed, so counting them would punish honest code.
-func changedLineSets(root, base string, changed []string) (map[string]map[int]bool, error) {
+func changedLineSets(root, base string, changed []string, graph *impact.Graph) (map[string]map[int]bool, error) {
 	out := map[string]map[int]bool{}
 	for _, abs := range changed {
-		if !strings.HasSuffix(abs, ".go") || strings.HasSuffix(abs, "_test.go") {
+		rel := relTo(root, abs)
+		if impact.IsTestPath(rel) {
 			continue
 		}
 		if _, err := os.Stat(abs); err != nil {
 			continue
 		}
-		rel := relTo(root, abs)
+		if graph.PackageForFile(abs) == nil {
+			continue
+		}
 		scope, err := changedScope(root, base, rel)
 		if err != nil {
 			return nil, err

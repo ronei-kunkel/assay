@@ -1,7 +1,6 @@
 package typescript
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 
@@ -22,15 +21,11 @@ func (TypeScript) Name() string { return "typescript" }
 func (TypeScript) TestCommand(root string, selection *impact.Report) (string, []string, error) {
 	bin, runner := runnerBin(root)
 	if bin == "" {
-		return "", nil, errors.New("no test runner found: install vitest or jest in node_modules")
+		return "", nil, errNoRunner
 	}
-
-	files := make([]string, 0, len(selection.Selected))
-	for _, s := range selection.Selected {
-		files = append(files, s.Package)
-	}
+	files := selectedFiles(selection)
 	if len(files) == 0 {
-		return "", nil, errors.New("no test file selected")
+		return "", nil, errNoSelection
 	}
 
 	if runner == "vitest" {
@@ -44,10 +39,10 @@ func (TypeScript) TestCommand(root string, selection *impact.Report) (string, []
 func (TypeScript) Checks(string, *impact.Report) []evidence.CheckRecord { return nil }
 
 // SupportsCoverage implements lang.Adapter.
-func (TypeScript) SupportsCoverage() bool { return false }
+func (TypeScript) SupportsCoverage() bool { return true }
 
 // SupportsMutation implements lang.Adapter.
-func (TypeScript) SupportsMutation() bool { return false }
+func (TypeScript) SupportsMutation() bool { return true }
 
 func runnerBin(root string) (bin, name string) {
 	for _, candidate := range []string{"vitest", "jest"} {

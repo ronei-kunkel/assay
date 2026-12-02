@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ronei-kunkel/assay/internal/impact"
+	"github.com/ronei-kunkel/assay/internal/lang"
 	"github.com/ronei-kunkel/assay/internal/mutation"
 )
 
@@ -37,9 +37,11 @@ func (a *app) cmdMutate(args []string) int {
 		root = filepath.Clean(p)
 	}
 
-	if !adapterFor(root).SupportsMutation() {
+	adapter := adapterFor(root)
+	mutator, ok := adapter.(lang.Mutator)
+	if !ok || !adapter.SupportsMutation() {
 		fmt.Fprintf(a.err, "assay mutate: mutation is not implemented for %s yet; the tier policy will report it as not measured\n",
-			adapterFor(root).Name())
+			adapter.Name())
 		return ExitFindings
 	}
 
@@ -65,7 +67,17 @@ func (a *app) cmdMutate(args []string) int {
 		return ExitFindings
 	}
 
-	mutants, sources, generated, err := collectMutants(root, *base, changed)
+	targets, err := mutationTargets(root, *base, changed, graph)
+	if err != nil {
+		fmt.Fprintf(a.err, "assay mutate: %v\n", err)
+		return ExitFindings
+	}
+	if len(targets) == 0 {
+		fmt.Fprintln(a.out, "no mutable source file in the changeset")
+		return ExitOK
+	}
+
+	mutants, sources, generated, err := mutator.GenerateMutants(root, targets)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay mutate: %v\n", err)
 		return ExitFindings
@@ -81,17 +93,13 @@ func (a *app) cmdMutate(args []string) int {
 		truncated = true
 	}
 
-	runner := mutation.Runner{RootDir: root, Packages: packages, Timeout: *timeout}
-	baselineCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	err = runner.Baseline(baselineCtx)
-	cancel()
-	if err != nil {
+	if err := mutator.Baseline(root, selection, *timeout); err != nil {
 		fmt.Fprintf(a.err, "assay mutate: %v\n", err)
 		fmt.Fprintln(a.err, "a mutation score computed on a red baseline is meaningless; fix the suite first")
 		return ExitFindings
 	}
 
-	results, err := runner.Run(mutants, sources)
+	results, err := mutator.RunMutants(root, mutants, sources, selection, *timeout)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay mutate: %v\n", err)
 		return ExitFindings

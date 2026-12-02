@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/ronei-kunkel/assay/internal/config"
 	"github.com/ronei-kunkel/assay/internal/contract"
@@ -12,6 +13,7 @@ import (
 	"github.com/ronei-kunkel/assay/internal/impact"
 	"github.com/ronei-kunkel/assay/internal/lang/golang"
 	"github.com/ronei-kunkel/assay/internal/lang/typescript"
+	"github.com/ronei-kunkel/assay/internal/mutation"
 )
 
 // Adapter isolates everything that knows about a language.
@@ -34,6 +36,21 @@ type Adapter interface {
 	// SupportsCoverage and SupportsMutation report what the adapter can measure.
 	SupportsCoverage() bool
 	SupportsMutation() bool
+}
+
+// Coverer runs the selected tests with coverage and returns the executed lines
+// per repository-relative file.
+type Coverer interface {
+	Coverage(root string, selection *impact.Report, outDir string) (covered map[string]map[int]bool, output string, passed bool, err error)
+}
+
+// Mutator generates and executes mutants for the language.
+type Mutator interface {
+	// Baseline verifies that the unmutated suite passes.
+	Baseline(root string, selection *impact.Report, timeout time.Duration) error
+
+	GenerateMutants(root string, targets map[string]mutation.Scope) (mutants []mutation.Mutant, sources map[string][]byte, generated int, err error)
+	RunMutants(root string, mutants []mutation.Mutant, sources map[string][]byte, selection *impact.Report, timeout time.Duration) ([]mutation.Result, error)
 }
 
 // For picks the adapter from configuration, then from repository markers.

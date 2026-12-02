@@ -112,3 +112,21 @@ func NeedsContract(root string, changed []string) bool {
 	}
 	return false
 }
+
+// IsTestPath reports whether a path is a test file in any supported language.
+func IsTestPath(rel string) bool {
+	rel = filepath.ToSlash(rel)
+	base := strings.ToLower(path.Base(rel))
+	if strings.HasSuffix(base, "_test.go") {
+		return true
+	}
+	if strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
+		return true
+	}
+	for _, part := range strings.Split(path.Dir(rel), "/") {
+		if part == "__tests__" {
+			return true
+		}
+	}
+	return false
+}

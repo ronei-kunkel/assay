@@ -158,8 +158,8 @@ func TestRunnerDetection(t *testing.T) {
 
 func TestCapabilities(t *testing.T) {
 	ts := typescript.New()
-	if ts.SupportsMutation() || ts.SupportsCoverage() {
-		t.Fatal("the TypeScript adapter must not claim capabilities it does not have")
+	if !ts.SupportsMutation() || !ts.SupportsCoverage() {
+		t.Fatal("the TypeScript adapter must declare coverage and mutation")
 	}
 	if ts.Name() != "typescript" {
 		t.Fatalf("name: %s", ts.Name())

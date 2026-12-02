@@ -10,9 +10,10 @@ import (
 	"github.com/ronei-kunkel/assay/internal/cli"
 	"github.com/ronei-kunkel/assay/internal/contract"
 	"github.com/ronei-kunkel/assay/internal/impact"
+	"github.com/ronei-kunkel/assay/internal/mutation"
 )
 
-// assay:obligation M8-O5
+// assay:obligation M8-O5, M9-O3, M9-O4, M9-O5
 func TestTypeScriptAdapterEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	write := writeTree(t, dir)
@@ -22,7 +23,7 @@ func TestTypeScriptAdapterEndToEnd(t *testing.T) {
 	write("src/money.ts", "export function add(a: number, b: number): number { return a + b }\n")
 	write("src/refund.ts", "import { add } from './money'\nexport function refund(): number { return add(1, 1) }\n")
 	write("src/refund.test.ts", "import { refund } from './refund'\n// assay:obligation O1\ntest('refund is two', () => { expect(refund()).toBe(2) })\n")
-	write("node_modules/.bin/vitest", "#!/bin/sh\necho \"$@\" > .assay/runner.args\nif [ -f .assay/fail.marker ]; then exit 1; fi\nexit 0\n")
+	write("node_modules/.bin/vitest", fakeRunner)
 	if err := os.Chmod(filepath.Join(dir, "node_modules", ".bin", "vitest"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -66,14 +67,12 @@ func TestTypeScriptAdapterEndToEnd(t *testing.T) {
 		t.Fatalf("runner args: %q", string(args))
 	}
 
-	// A failing runner must fail the command.
-	write(".assay/fail.marker", "")
+	// The runner decides pass/fail from the source, so a mutant can be killed.
+	write("src/money.ts", "export function add(a: number, b: number): number { return a + b }\nexport function sub(a: number, b: number): number { return a + b }\n")
 	if code, _, _ := run(t, dir, "test", "--base", "HEAD"); code == 0 {
 		t.Fatal("runner failure was ignored")
 	}
-	if err := os.Remove(filepath.Join(dir, ".assay", "fail.marker")); err != nil {
-		t.Fatal(err)
-	}
+	write("src/money.ts", "export function add(a: number, b: number): number { return a + b }\nexport function sub(a: number, b: number): number { return a - b }\n")
 
 	// Selection goes through the same graph.
 	code, out, errOut = run(t, dir, "select", "--base", "HEAD", "--json")
@@ -92,16 +91,31 @@ func TestTypeScriptAdapterEndToEnd(t *testing.T) {
 		t.Fatalf("selected %v", selected)
 	}
 
-	// Mutation is honestly unsupported for TypeScript.
-	code, _, errOut = run(t, dir, "mutate", "--base", "HEAD")
-	if code == 0 {
-		t.Fatal("mutate succeeded on a language without a mutator")
+	// Mutation now works: a mutant that breaks `a - b` is killed.
+	before, err := os.ReadFile(filepath.Join(dir, "src", "money.ts"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(errOut, "not implemented") {
-		t.Fatalf("refusal did not explain itself:\n%s", errOut)
+	code, out, errOut = run(t, dir, "mutate", "--base", "HEAD", "--json")
+	if code != 0 {
+		t.Fatalf("mutate failed (%d):\n%s\n%s", code, out, errOut)
+	}
+	var mut mutation.Report
+	if err := json.Unmarshal([]byte(out), &mut); err != nil {
+		t.Fatalf("mutate output: %v\n%s", err, out)
+	}
+	if mut.Generated == 0 || mut.Killed == 0 {
+		t.Fatalf("no mutant was killed: %+v", mut)
+	}
+	after, err := os.ReadFile(filepath.Join(dir, "src", "money.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("mutation modified the working tree")
 	}
 
-	// Evidence at tier low is tests-only: no coverage, no mutation, and it says so.
+	// Evidence at tier low records real coverage and no mutation requirement.
 	code, out, errOut = run(t, dir, "verify", "changes/chg-ts.yaml", "--base", "HEAD")
 	if code != 0 {
 		t.Fatalf("verify failed (%d):\n%s\n%s", code, out, errOut)
@@ -113,19 +127,11 @@ func TestTypeScriptAdapterEndToEnd(t *testing.T) {
 	if c.Verification.Verdict != contract.VerdictPass {
 		t.Fatalf("verdict %q", c.Verification.Verdict)
 	}
-	if c.Verification.Evidence == nil || c.Verification.Evidence.Digest == "" {
-		t.Fatal("no evidence digest recorded")
-	}
-	if c.Verification.Coverage == nil || c.Verification.Coverage.ChangedLines != 0 {
-		t.Fatalf("coverage is not zero: %+v", c.Verification.Coverage)
-	}
-	if c.Verification.Mutation != nil {
-		t.Fatalf("mutation recorded without a mutator: %+v", c.Verification.Mutation)
+	if c.Verification.Coverage == nil || c.Verification.Coverage.ChangedLines == 0 {
+		t.Fatalf("coverage was not measured: %+v", c.Verification.Coverage)
 	}
 
-	// The tier that requires mutation must refuse, rather than pass silently.
-	c.Risk.Tier = contract.TierMedium
-	c.Approval.Human.Digest = contract.SemanticDigest(c)
+	// Medium requires coverage and mutation; both are now real.
 	raw, err := os.ReadFile(filepath.Join(dir, "changes", "chg-ts.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +140,6 @@ func TestTypeScriptAdapterEndToEnd(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "changes", "chg-ts.yaml"), []byte(updated), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Re-approve because changing the tier changes the meaning.
 	if code, out, errOut := run(t, dir, "contract", "state", "changes/chg-ts.yaml", "--to", "in_review"); code != 0 {
 		t.Fatalf("reopen: %s %s", out, errOut)
 	}
@@ -145,13 +150,36 @@ func TestTypeScriptAdapterEndToEnd(t *testing.T) {
 		t.Fatalf("re-approve: %s %s", out, errOut)
 	}
 	code, out, errOut = run(t, dir, "verify", "changes/chg-ts.yaml", "--base", "HEAD")
-	if code == 0 {
-		t.Fatal("medium tier passed without mutation evidence")
+	if code != 0 {
+		t.Fatalf("medium tier failed with real coverage and mutation (%d):\n%s\n%s", code, out, errOut)
 	}
-	combined := out + errOut
-	if !strings.Contains(combined, "E_MUTATION_MISSING") {
-		t.Fatalf("medium refusal did not name the missing measurement:\n%s", combined)
+	c, err = contract.Load(filepath.Join(dir, "changes", "chg-ts.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Verification.Mutation == nil || c.Verification.Mutation.Score == 0 {
+		t.Fatalf("mutation was not recorded: %+v", c.Verification.Mutation)
 	}
 
 	_ = cli.ExitOK
 }
+
+const fakeRunner = `#!/bin/sh
+echo "$@" > .assay/runner.args
+dir=""
+for a in "$@"; do
+	case "$a" in
+	--coverage.reportsDirectory=*|--coverageDirectory=*) dir="${a#*=}" ;;
+	esac
+done
+if [ -n "$dir" ]; then
+	mkdir -p "$dir"
+	cat > "$dir/coverage-final.json" <<JSON
+{ "$PWD/src/money.ts": { "path": "$PWD/src/money.ts",
+  "statementMap": {"0":{"start":{"line":1},"end":{"line":1}},"1":{"start":{"line":2},"end":{"line":2}}},
+  "s": {"0":1,"1":1} } }
+JSON
+fi
+if grep -q 'a - b' src/money.ts; then exit 0; fi
+exit 1
+`

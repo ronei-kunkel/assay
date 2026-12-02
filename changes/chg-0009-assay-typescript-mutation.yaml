@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0009-assay-typescript-mutation
+title: "Coverage and mutation for TypeScript, measured rather than assumed"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [correctness, portability]
+intent:
+  problem: >-
+    O adapter de TypeScript seleciona testes, mas sem cobertura e mutação o tier
+    medium/high não pode ser reivindicado. Um adapter que só funciona no tier
+    baixo não prova a tese: a confiança continua não medida.
+  expected_behavior:
+    - "`assay verify` em TypeScript mede cobertura das linhas alteradas a partir do relatório istanbul do próprio runner."
+    - "`assay mutate` em TypeScript gera mutantes nas linhas alteradas e os executa sem tocar a árvore de trabalho."
+    - "Mutantes que não compilam são excluídos do score, como em Go; timeouts contam contra."
+    - "Tier medium passa com cobertura e mutação medidas; tier alto também exige waivers."
+    - "Strings, comentários, `=>`, `**`, `++` e `--` nunca viram operador mutado."
+  non_goals:
+    - "Não tokeniza regex literais nem JSX; mutações ali podem gerar inválidos, que são excluídos."
+    - "Não muta template literals."
+    - "Não copia node_modules: usa symlink na cópia descartável."
+surfaces:
+  components: [typescript, cli]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "O mutador respeita strings, comentários e sequências que não são operadores."
+    rationale: "Mutar dentro de um comentário ou de uma arrow function produz ruído, não medição."
+  - id: I2
+    criticality: must
+    statement: "A mutação de TypeScript não toca a árvore de trabalho: roda numa cópia descartável."
+    rationale: "Um processo interrompido não pode deixar código mutado no repositório."
+  - id: I3
+    criticality: must
+    statement: "A cobertura vem do relatório istanbul emitido pelo runner, não de uma estimativa."
+    rationale: "Cobertura inferida é opinião; cobertura reportada é evidência."
+  - id: I4
+    criticality: must
+    statement: "Tier que exige mutação só passa com mutação medida."
+    rationale: "Omissão não pode virar aprovação em tier alto."
+obligations:
+  - id: M9-O1
+    invariant: I1
+    level: unit
+    scenario: "Fonte com `===`, `!==`, `+`, `&&`, `true`, string, comentário, `=>` e `**`: os operadores viram mutantes; a linha comentada não; arrow e exponenciação não; escopo de uma linha respeitado."
+  - id: M9-O2
+    invariant: I3
+    level: unit
+    scenario: "coverage-final.json com um statement executado em duas linhas e outro não executado: as linhas certas ficam cobertas; arquivo ausente é erro do parser."
+  - id: M9-O3
+    invariant: I3
+    level: integration
+    scenario: "Num repo TS real com runner fake que emite coverage-final.json, verify grava ChangedLines > 0."
+  - id: M9-O4
+    invariant: I2
+    level: integration
+    scenario: "mutate gera e mata ao menos um mutante, e o arquivo fonte no repositório permanece byte-idêntico."
+  - id: M9-O5
+    invariant: I4
+    level: integration
+    scenario: "Tier medium com cobertura e mutação medidas passa e grava o score; o mesmo tier sem medição falharia."

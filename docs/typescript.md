@@ -1,9 +1,9 @@
 # TypeScript adapter
 
-Status: **draft**. Covers selection, bindings and execution. Mutation and
-coverage are not implemented, and the adapter says so instead of pretending.
+Status: **draft**. Selection, bindings, execution, coverage and mutation are
+implemented. `medium` and `high` are usable with real measurements.
 
-## What works
+## Capabilities
 
 | Capability | Status |
 |---|---|
@@ -12,63 +12,37 @@ coverage are not implemented, and the adapter says so instead of pretending.
 | fail-closed widening | yes |
 | `// assay:obligation` bindings | yes |
 | test execution (vitest, jest) | yes |
-| `assay test` | yes |
-| `assay verify` at tier `low` | yes, tests-only evidence |
-| coverage | no |
-| mutation | no |
+| coverage of changed lines | yes, istanbul JSON from the runner |
+| mutation on changed lines | yes, textual with strings/comments skipped |
 | static checks | no |
-
-`assay mutate` on a TypeScript repository fails with a clear message. A tier that
-requires mutation (`medium`, `high`) therefore blocks on `E_MUTATION_MISSING`
-rather than passing without a measurement.
 
 ## Configuration
 
-`assay init` detects `package.json` and writes:
-
-```yaml
-languages: [typescript]
-```
-
-The adapter is chosen from `languages` first, then from `go.mod`/`package.json`.
-In a polyglot repository, configuration wins — there is no guessing.
+`assay init` detects `package.json` and writes `languages: [typescript]`. The
+adapter is chosen from `languages` first, then from `go.mod`/`package.json`. In a
+polyglot repository, configuration wins.
 
 ## The graph
 
-Nodes are **files**, not directories: in TypeScript a directory holds many
-modules, so a package-per-directory model would attribute a change to unrelated
-siblings.
+Nodes are **files**: a TypeScript directory holds many modules, so a
+package-per-directory model would attribute a change to unrelated siblings.
 
-Imports are found from:
+Imports are found from `import … from`, bare `import`, `export … from`,
+`require(…)` and dynamic `import(…)`. Only relative specifiers are resolved
+(`.ts`, `.tsx`, `.mts`, `.cts`, `.d.ts`, `.js`, `.jsx`, `.mjs`, `.cjs`, and
+`index.*`). Package imports are outside the module graph; `tsconfig` path aliases
+are not resolved yet.
 
-```ts
-import { x } from './x'
-import './side-effect'
-export { y } from './y'
-const z = require('./z')
-const w = await import('./w')
-```
+Skipped: `node_modules`, `dist`, `build`, `coverage`, `.next`, `out`, `.git`,
+`.assay`, `vendor`.
 
-Only relative specifiers are resolved (`.ts`, `.tsx`, `.mts`, `.cts`, `.d.ts`,
-`.js`, `.jsx`, `.mjs`, `.cjs`, and `index.*`). Package imports are outside the
-module graph. `tsconfig` path aliases are **not** resolved yet.
-
-Skipped directories: `node_modules`, `dist`, `build`, `coverage`, `.next`, `out`,
-`.git`, `.assay`, `vendor`.
-
-A change to a file that is not a source node (`package.json`, a CI workflow, a
+A change to a file that is not a source node (`package.json`, a workflow, a
 Makefile) widens the selection to every test file, with the reason listed.
 
-## Test files
+## Test files and bindings
 
 A file is a test when its name contains `.test.` or `.spec.`, or when it lives
-under a `__tests__` directory.
-
-Test names are read for the report only; execution passes whole files to the
-runner, because table-driven and generated tests are not reliably addressable by
-name.
-
-## Bindings
+under `__tests__`.
 
 ```ts
 // assay:obligation O1
@@ -77,35 +51,75 @@ test('refund is idempotent', () => { ... })
 
 The annotation binds to the next `test(` / `it(` call in the same file. An
 annotation with no following test still produces a binding (to `file::?`), so the
-drift check reports it instead of silently dropping the declaration.
-
-Obligation ids are global across the registry; prefix with the contract suffix,
-e.g. `M8-O1`.
+drift check reports it instead of dropping the declaration.
 
 ## Running tests
-
-The adapter uses the project's runner:
 
 1. `node_modules/.bin/vitest` → `vitest run <files…>`
 2. `node_modules/.bin/jest` → `jest <files…>`
 
-If neither exists, the command fails with an instruction to install one. A
-missing runner never becomes a silent success.
+No runner is an error, never a silent success. Whole files are passed: table
+driven and generated tests are not reliably addressable by name.
+
+## Coverage
+
+The adapter asks the runner for an istanbul report:
+
+| Runner | Flags |
+|---|---|
+| vitest | `--coverage.enabled=true --coverage.reporter=json --coverage.reportsDirectory=<dir>` |
+| jest | `--coverage --coverageReporters=json --coverageDirectory=<dir>` |
+
+`coverage-final.json` is parsed into executed lines per file, and only the
+substantive lines the changeset touched are counted. A statement that did not
+execute never counts as covered.
+
+If the runner cannot produce the report, coverage is recorded as zero rather than
+guessed — and the tier policy decides whether zero is enough.
+
+## Mutation
+
+Mutants are generated only on the lines the changeset touched, with a textual
+scanner that understands strings and comments:
+
+| Operator | Injected fault |
+|---|---|
+| `=== ↔ !==`, `== ↔ !=` | equality |
+| `< ↔ <=`, `> ↔ >=` | boundary |
+| `+ ↔ -`, `* ↔ /` | arithmetic |
+| `&& ↔ \|\|` | logical |
+| `!x → x` | dropped negation |
+| `true ↔ false`, number → `0`, string → `""` | constants |
+
+Never mutated: comments, string contents (the string itself becomes `""`),
+template literals, `=>`, `**`, `++`, `--`.
+
+### Isolation
+
+Each mutant runs in a **temporary copy** of the project with `node_modules`
+symlinked, so the working tree is never modified. A killed process can only leave
+a discarded copy behind. This is verified by an end-to-end test that compares the
+source file before and after a mutation run.
+
+### Limits
+
+The scanner does not tokenise regex literals or JSX. A mutation there can produce
+code that does not compile; those mutants are reported as `invalid` and excluded
+from the score, exactly as in Go. Template literals are skipped entirely.
 
 ## Tiers
 
-| Tier | Usable? |
+| Tier | Requires |
 |---|---|
-| `low` | yes — tests must pass, evidence records the executed files |
-| `medium` | no — requires coverage and mutation |
-| `high` | no — requires coverage, mutation and waivers |
+| `low` | selected tests pass |
+| `medium` | + changed-line coverage ≥ 70%, mutation ≥ 70% |
+| `high` | + coverage ≥ 80%, mutation ≥ 90%, waivers for survivors, no widening |
 
-This is deliberate. The alternative — reporting a score that was never measured —
-is the failure mode the project exists to prevent.
+Checks are not required for TypeScript because none are wired: asking for a check
+that cannot run would make the tier unachievable for the wrong reason.
 
 ## Adding another runner
 
-The adapter seam is `internal/lang.Adapter`. A runner needs to implement
-`TestCommand` (and optionally `Checks`, `SupportsCoverage`, `SupportsMutation`).
-A graph needs to return an `impact.Graph`; for file-level languages, populate
-`Package.Files` so the graph can attribute a file to its exact node.
+Implement `lang.Adapter` (`Graph`, `Bindings`, `TestCommand`, `Checks`) and, for
+measurement, `lang.Coverer` and `lang.Mutator`. File-level languages populate
+`impact.Package.Files` so a file is attributed to its exact node.

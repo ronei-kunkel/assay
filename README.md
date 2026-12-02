@@ -333,10 +333,11 @@ Selection is language-agnostic in shape and language-specific in the adapter.
 | Language | Graph | Bindings | Execution | Coverage | Mutation |
 |---|---|---|---|---|---|
 | Go | package | yes | `go test` | yes | yes |
-| TypeScript | file | yes | `vitest` / `jest` | — | — |
+| TypeScript | file | yes | `vitest` / `jest` | yes | yes |
 
-`assay mutate` on TypeScript fails on purpose, so a tier that requires mutation
-blocks instead of passing without a measurement. See `docs/typescript.md`.
+TypeScript coverage comes from the runner's istanbul report and mutation from a
+textual scanner that skips strings and comments; mutants run in a temporary copy,
+never in the working tree. See `docs/typescript.md`.
 
 ## Commands
 
@@ -431,10 +432,11 @@ along with adapters for other languages.
 | M6 — `next --json`, runtime edges, CI gate | done |
 | M7 — required contract, `base`, `test`, hooks, harness pack | done |
 | M8 — TypeScript adapter: graph, bindings, execution | done |
+| M9 — TypeScript coverage and mutation | done |
 
-Beyond M8: a TypeScript mutator and coverage, cryptographic signatures (sigstore),
-and adapters for more languages. The protocol is language-agnostic; only the
-graph, runner and mutator adapters are not.
+Beyond M9: cryptographic signatures (sigstore), and adapters for more languages.
+The protocol is language-agnostic; only the graph, runner and mutator adapters
+are not.
 
 ## Development
 

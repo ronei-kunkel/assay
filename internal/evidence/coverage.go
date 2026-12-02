@@ -73,3 +73,19 @@ func Ratio(covered, total int) float64 {
 	}
 	return float64(covered) / float64(total)
 }
+
+// LinesCoverage computes changed-line coverage from a language-agnostic map of
+// covered lines per repository-relative file.
+func LinesCoverage(covered map[string]map[int]bool, files map[string]map[int]bool) (int, int) {
+	var c, t int
+	for rel, lines := range files {
+		set := covered[rel]
+		for line := range lines {
+			t++
+			if set[line] {
+				c++
+			}
+		}
+	}
+	return c, t
+}
