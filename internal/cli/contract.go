@@ -77,8 +77,26 @@ func (a *app) cmdContractNew(args []string) int {
 	tier := fs.String("tier", string(contract.TierLow), "risk tier: low|medium|high")
 	problem := fs.String("problem", "", "the problem this change solves")
 	force := fs.Bool("force", false, "overwrite an existing contract")
+	moduleID := fs.String("module", "", "workspace module id")
 	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
+	}
+
+	if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+		if strings.TrimSpace(*moduleID) == "" {
+			var ids []string
+			for _, m := range ws.Modules {
+				ids = append(ids, m.ID)
+			}
+			fmt.Fprintf(a.err, "assay contract new: in a workspace, pass --module <id> (%s)\n", strings.Join(ids, ", "))
+			return ExitUsage
+		}
+		target, ok := ws.ModuleByID(*moduleID)
+		if !ok {
+			fmt.Fprintf(a.err, "assay contract new: no module %q\n", *moduleID)
+			return ExitUsage
+		}
+		return a.moduleApp(ws, *target).cmdContractNew(args)
 	}
 
 	if strings.TrimSpace(*id) == "" || strings.TrimSpace(*title) == "" {
@@ -164,6 +182,17 @@ func (a *app) cmdContractValidate(args []string) int {
 	noBindings := fs.Bool("no-bindings", false, "skip the obligation/test drift check")
 	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
+	}
+
+	if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+		if *all && len(fs.Args()) == 0 {
+			return a.cmdContractValidateWorkspace(ws, args, *asJSON)
+		}
+		if len(fs.Args()) == 1 {
+			if sub := a.appForPath(a.absPath(fs.Args()[0])); sub != nil {
+				return sub.cmdContractValidate(args)
+			}
+		}
 	}
 
 	paths, err := a.contractPaths(fs.Args(), *all)
@@ -259,6 +288,17 @@ func (a *app) cmdContractDiff(args []string) int {
 	if strings.TrimSpace(*base) == "" {
 		fmt.Fprint(a.err, "assay contract diff: --base is required\n")
 		return ExitUsage
+	}
+
+	if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+		if *all && len(fs.Args()) == 0 {
+			return a.cmdContractDiffWorkspace(ws, args, *asJSON)
+		}
+		if len(fs.Args()) == 1 {
+			if sub := a.appForPath(a.absPath(fs.Args()[0])); sub != nil {
+				return sub.cmdContractDiff(args)
+			}
+		}
 	}
 
 	paths, err := a.contractPaths(fs.Args(), *all)

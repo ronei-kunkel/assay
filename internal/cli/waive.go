@@ -27,6 +27,10 @@ func (a *app) cmdContractWaive(args []string) int {
 		fmt.Fprintf(a.err, "assay contract waive: %v\n", err)
 		return ExitUsage
 	}
+
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdContractWaive(args)
+	}
 	if !waiverLocationRE.MatchString(*at) {
 		fmt.Fprint(a.err, "assay contract waive: --at must look like path/to/file.go:42\n")
 		return ExitUsage

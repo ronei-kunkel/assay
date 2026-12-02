@@ -30,6 +30,12 @@ func (a *app) cmdTest(args []string) int {
 		return ExitUsage
 	}
 
+	if *dir == "" {
+		if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+			return a.cmdTestWorkspace(ws, *base, *asJSON)
+		}
+	}
+
 	root := a.root
 	if *dir != "" {
 		p := *dir

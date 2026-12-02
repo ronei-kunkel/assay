@@ -20,6 +20,10 @@ func (a *app) cmdGraph(args []string) int {
 		fmt.Fprint(a.err, "assay graph: expected `refresh`\n")
 		return ExitUsage
 	}
+	if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+		return a.cmdGraphWorkspace(ws, args, false)
+	}
+
 	switch args[0] {
 	case "refresh":
 		return a.cmdGraphRefresh(args[1:])

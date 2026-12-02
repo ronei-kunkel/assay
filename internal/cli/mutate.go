@@ -27,6 +27,12 @@ func (a *app) cmdMutate(args []string) int {
 		return ExitUsage
 	}
 
+	if *dir == "" {
+		if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+			return a.cmdMutateWorkspace(ws, *base, *maxMutants, timeout.String(), *asJSON, *asMarkdown)
+		}
+	}
+
 	root := a.root
 	if *dir != "" {
 		p := *dir

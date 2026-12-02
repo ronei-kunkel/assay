@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -31,14 +32,32 @@ func (a *app) cmdVerify(args []string) int {
 	outPath := fs.String("out", "", "bundle path (default .assay/evidence/<id>.json)")
 	asJSON := fs.Bool("json", false, "emit machine-readable output")
 	skipMutation := fs.Bool("no-mutation", false, "skip mutation even when the tier requires it")
+	all := fs.Bool("all", false, "verify every approved contract")
 	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
+	}
+
+	if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+		if *all {
+			return a.cmdVerifyWorkspace(ws, args, *asJSON)
+		}
+	}
+
+	if *all {
+		if len(fs.Args()) > 0 {
+			fmt.Fprint(a.err, "assay verify: --all takes no path\n")
+			return ExitUsage
+		}
+		return a.verifyAllInRoot(*base, *maxMutants, *timeout, *asJSON, *skipMutation)
 	}
 
 	path, err := a.resolveContract(fs.Args())
 	if err != nil {
 		fmt.Fprintf(a.err, "assay verify: %v\n", err)
 		return ExitUsage
+	}
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdVerify(args)
 	}
 	c, err := a.loadContract(path)
 	if err != nil {
@@ -407,4 +426,63 @@ func truncateOutput(s string, max int) string {
 		return s
 	}
 	return s[len(s)-max:]
+}
+
+// verifyAllInRoot verifies every approved contract of a single root.
+func (a *app) verifyAllInRoot(base string, maxMutants int, timeout time.Duration, asJSON, skipMutation bool) int {
+	paths, err := a.contractPaths(nil, true)
+	if err != nil {
+		fmt.Fprintf(a.err, "assay verify: %v\n", err)
+		return ExitFindings
+	}
+
+	var targets []string
+	for _, p := range paths {
+		c, err := contract.Load(p)
+		if err != nil {
+			continue
+		}
+		if c.State.AtLeast(contract.StateApproved) {
+			targets = append(targets, p)
+		}
+	}
+	if len(targets) == 0 {
+		fmt.Fprintln(a.out, "no approved contract to verify")
+		return ExitOK
+	}
+
+	code := ExitOK
+	var parts []json.RawMessage
+	for _, p := range targets {
+		args := []string{p, "--base", base, "--max-mutants", fmt.Sprint(maxMutants), "--timeout", timeout.String()}
+		if asJSON {
+			args = append(args, "--json")
+		}
+		if skipMutation {
+			args = append(args, "--no-mutation")
+		}
+
+		var buf bytes.Buffer
+		original := a.out
+		a.out = &buf
+		c := a.cmdVerify(args)
+		a.out = original
+
+		if c != ExitOK {
+			code = c
+		}
+		if asJSON && json.Valid(buf.Bytes()) {
+			parts = append(parts, json.RawMessage(buf.Bytes()))
+		} else {
+			a.out.Write(buf.Bytes())
+		}
+	}
+
+	if asJSON {
+		data, _ := json.MarshalIndent(struct {
+			Contracts []json.RawMessage `json:"contracts"`
+		}{Contracts: parts}, "", "  ")
+		fmt.Fprintln(a.out, string(data))
+	}
+	return code
 }

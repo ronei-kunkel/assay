@@ -63,6 +63,10 @@ func (a *app) cmdContractDecisions(args []string) int {
 		fmt.Fprintf(a.err, "assay contract decisions: %v\n", err)
 		return ExitUsage
 	}
+
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdContractDecisions(args)
+	}
 	c, err := a.loadContract(path)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay: %v\n", err)
@@ -154,6 +158,10 @@ func (a *app) cmdContractRaise(args []string) int {
 		fmt.Fprintf(a.err, "assay contract raise: %v\n", err)
 		return ExitUsage
 	}
+
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdContractRaise(args)
+	}
 	if strings.TrimSpace(*id) == "" || strings.TrimSpace(*question) == "" {
 		fmt.Fprint(a.err, "assay contract raise: --id and --question are required\n")
 		return ExitUsage
@@ -228,6 +236,10 @@ func (a *app) cmdContractDecide(args []string) int {
 	if err != nil {
 		fmt.Fprintf(a.err, "assay contract decide: %v\n", err)
 		return ExitUsage
+	}
+
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdContractDecide(args)
 	}
 	if strings.TrimSpace(*id) == "" || strings.TrimSpace(*choose) == "" || strings.TrimSpace(*by) == "" {
 		fmt.Fprint(a.err, "assay contract decide: --id, --choose and --by are required\n")
@@ -321,6 +333,10 @@ func (a *app) cmdContractAttest(args []string) int {
 		fmt.Fprintf(a.err, "assay contract ai-attest: %v\n", err)
 		return ExitUsage
 	}
+
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdContractAttest(args)
+	}
 	if strings.TrimSpace(*actor) == "" {
 		fmt.Fprint(a.err, "assay contract ai-attest: --actor is required\n")
 		return ExitUsage
@@ -380,6 +396,10 @@ func (a *app) cmdContractApprove(args []string) int {
 	if err != nil {
 		fmt.Fprintf(a.err, "assay contract approve: %v\n", err)
 		return ExitUsage
+	}
+
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdContractApprove(args)
 	}
 	if strings.TrimSpace(*actor) == "" {
 		fmt.Fprint(a.err, "assay contract approve: --actor is required\n")
@@ -483,6 +503,10 @@ func (a *app) cmdContractState(args []string) int {
 	if err != nil {
 		fmt.Fprintf(a.err, "assay contract state: %v\n", err)
 		return ExitUsage
+	}
+
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdContractState(args)
 	}
 	target := contract.State(strings.TrimSpace(*to))
 	if !target.Valid() {

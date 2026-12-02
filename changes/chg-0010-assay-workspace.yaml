@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0010-assay-workspace
+title: "A workspace of independent module roots, with one contract per module"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [portability, correctness]
+intent:
+  problem: >-
+    Um adapter por raiz não serve para repositórios com Go e TypeScript. Listar
+    os dois idiomas escolhe silenciosamente o primeiro, e o lado não escolhido
+    fica sem medição — pior, o gate pode passar com metade do changeset sem
+    contrato.
+  expected_behavior:
+    - "`assay workspace init` descobre roots por go.mod/package.json, recusa aninhamento e escreve assay.workspace.yaml."
+    - "Cada módulo é um assay completo: config, política, contratos, evidência e gate próprios."
+    - "Comandos na raiz do workspace rodam por módulo e só têm sucesso se todos os módulos tocados tiverem sucesso."
+    - "Um arquivo de raiz não documental (Makefile, CI, compose) implica todos os módulos e roda a suíte completa de cada um."
+    - "Contratos e evidência continuam por módulo; um contrato não cobre o outro."
+    - "Contratos, next, validate e verify resolvem o módulo pelo caminho do contrato."
+  non_goals:
+    - "Não cria um grafo unificado Go↔TS: aresta entre linguagens é contrato de API, não import."
+    - "Não suporta módulos aninhados."
+    - "Não suporta Go e TS no mesmo diretório."
+    - "Não unifica políticas; cada módulo tem a sua."
+surfaces:
+  components: [workspace, cli]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "Um workspace é uma lista de roots disjuntos: ids duplicados, roots sobrepostos, caminhos absolutos ou fora da raiz são rejeitados."
+    rationale: "Atribuição ambígua escolheria um módulo por acidente."
+  - id: I2
+    criticality: must
+    statement: "Cada arquivo alterado pertence a no máximo um módulo; arquivo de raiz não documental implica todos."
+    rationale: "Um arquivo invisível para todos os módulos é um buraco no gate."
+  - id: I3
+    criticality: must
+    statement: "O comando de workspace só tem sucesso se todos os módulos tocados tiverem sucesso."
+    rationale: "Um módulo verde não pode esconder um módulo vermelho."
+  - id: I4
+    criticality: must
+    statement: "Contratos e evidência permanecem por módulo, e um contrato não autoriza código de outro módulo."
+    rationale: "Autorização emprestada entre módulos anularia o blast radius declarado."
+obligations:
+  - id: M10-O1
+    invariant: I1
+    level: unit
+    scenario: "Discover encontra backend, frontend e services/api com ids derivados, ignora node_modules; Validate rejeita id duplicado, root absoluto, root que escapa, root inexistente, idioma inválido e roots aninhados."
+  - id: M10-O2
+    invariant: I2
+    level: unit
+    scenario: "ModuleFor atribui backend/pkg/p.go a backend, frontend/src/a.ts a frontend, não atribui README.md nem um irmão com prefixo parecido."
+  - id: M10-O3
+    invariant: I3
+    level: integration
+    scenario: "Com Go e TS alterados, `assay test` na raiz roda os dois; um frontend falhando faz o comando falhar mesmo com o backend verde."
+  - id: M10-O4
+    invariant: I2
+    level: integration
+    scenario: "Adicionar Makefile na raiz faz o workspace declarar workspace-level change e rodar todos os módulos com a suíte completa."
+  - id: M10-O5
+    invariant: I4
+    level: integration
+    scenario: "Contratos aprovados nos dois módulos bloqueiam o gate juntos; `verify --all` grava evidência por módulo e o gate passa; `next` resolve o contrato pelo caminho."

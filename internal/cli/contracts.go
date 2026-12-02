@@ -19,6 +19,10 @@ func (a *app) cmdContracts(args []string) int {
 		return ExitUsage
 	}
 
+	if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+		return a.cmdContractsWorkspace(ws, *states, *pathsOnly, *asJSON)
+	}
+
 	paths, err := a.contractPaths(nil, true)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay contracts: %v\n", err)

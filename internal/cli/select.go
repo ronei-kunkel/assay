@@ -25,6 +25,16 @@ func (a *app) cmdSelect(args []string) int {
 		return ExitUsage
 	}
 
+	if *dir == "" {
+		if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+			if *runRegex {
+				fmt.Fprint(a.err, "assay select: --run-regex is per module; use --dir <module>\n")
+				return ExitUsage
+			}
+			return a.cmdSelectWorkspace(ws, *base, *asJSON, *asMarkdown)
+		}
+	}
+
 	root := a.root
 	if *dir != "" {
 		p := *dir

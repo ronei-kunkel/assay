@@ -10,6 +10,7 @@ import (
 	"github.com/ronei-kunkel/assay/internal/config"
 	"github.com/ronei-kunkel/assay/internal/contract"
 	"github.com/ronei-kunkel/assay/internal/policy"
+	"github.com/ronei-kunkel/assay/internal/workspace"
 )
 
 func (a *app) cmdInit(args []string) int {
@@ -24,56 +25,27 @@ func (a *app) cmdInit(args []string) int {
 		return ExitUsage
 	}
 
-	cfgPath := filepath.Join(a.root, config.File)
-	if _, err := os.Stat(cfgPath); err == nil && !*force {
-		fmt.Fprintf(a.err, "assay: %s already exists (use --force to overwrite)\n", config.File)
-		return ExitFindings
-	}
-
 	detected := langs
 	if len(detected) == 0 {
 		detected = detectLanguages(a.root)
 	}
-	cfg := config.Default()
-	cfg.Contracts = filepath.ToSlash(*contractsDir)
-	cfg.Languages = detected
-
-	type creation struct {
-		label string
-		path  string
+	if len(detected) == 0 {
+		// No module marker at this root: a monorepo should use the workspace.
+		if mods, err := workspace.Discover(a.root); err == nil && len(mods) > 0 {
+			fmt.Fprintf(a.err, "assay: no module at %s, but %d were found below it\nrun: assay workspace init\n", a.root, len(mods))
+			return ExitFindings
+		}
 	}
-	var created []creation
 
-	if err := config.Save(a.root, cfg); err != nil {
-		fmt.Fprintf(a.err, "assay: %v\n", err)
-		return ExitFindings
-	}
-	created = append(created, creation{config.File, cfgPath})
-
-	schemaPath := filepath.Join(a.root, contract.SchemaRelPath)
-	if err := contract.WriteSchema(schemaPath); err != nil {
-		fmt.Fprintf(a.err, "assay: %v\n", err)
-		return ExitFindings
-	}
-	created = append(created, creation{contract.SchemaRelPath, schemaPath})
-
-	policyPath := filepath.Join(a.root, policy.File)
-	if err := policy.Save(a.root, policy.DefaultFor(detected)); err != nil {
-		fmt.Fprintf(a.err, "assay: %v\n", err)
-		return ExitFindings
-	}
-	created = append(created, creation{policy.File, policyPath})
-
-	dir := filepath.Join(a.root, *contractsDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := scaffoldRepo(a.root, *contractsDir, detected, *force); err != nil {
 		fmt.Fprintf(a.err, "assay: %v\n", err)
 		return ExitFindings
 	}
 
 	fmt.Fprintf(a.out, "assay initialized in %s\n\n", a.root)
-	for _, c := range created {
-		fmt.Fprintf(a.out, "  created  %s\n", c.label)
-	}
+	fmt.Fprintf(a.out, "  created  %s\n", config.File)
+	fmt.Fprintf(a.out, "  created  %s\n", contract.SchemaRelPath)
+	fmt.Fprintf(a.out, "  created  %s\n", policy.File)
 	fmt.Fprintf(a.out, "  ready    %s/\n", filepath.ToSlash(*contractsDir))
 	if len(detected) > 0 {
 		fmt.Fprintf(a.out, "\nlanguages: %s\n", strings.Join(detected, ", "))
@@ -128,4 +100,26 @@ func (s *stringList) String() string { return strings.Join(*s, ",") }
 func (s *stringList) Set(v string) error {
 	*s = append(*s, v)
 	return nil
+}
+
+// scaffoldRepo writes the per-repository assay state.
+func scaffoldRepo(root, contractsDir string, languages []string, force bool) error {
+	cfgPath := filepath.Join(root, config.File)
+	if _, err := os.Stat(cfgPath); err == nil && !force {
+		return fmt.Errorf("%s already exists (use --force to overwrite)", config.File)
+	}
+
+	cfg := config.Default()
+	cfg.Contracts = filepath.ToSlash(contractsDir)
+	cfg.Languages = languages
+	if err := config.Save(root, cfg); err != nil {
+		return err
+	}
+	if err := contract.WriteSchema(filepath.Join(root, contract.SchemaRelPath)); err != nil {
+		return err
+	}
+	if err := policy.Save(root, policy.DefaultFor(languages)); err != nil {
+		return err
+	}
+	return os.MkdirAll(filepath.Join(root, contractsDir), 0o755)
 }

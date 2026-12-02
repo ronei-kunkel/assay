@@ -27,6 +27,10 @@ func (a *app) cmdGate(args []string) int {
 		return ExitUsage
 	}
 
+	if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+		return a.cmdGateWorkspace(ws, *asJSON)
+	}
+
 	paths, err := a.contractPaths(fs.Args(), *all)
 	if err != nil {
 		fmt.Fprintf(a.err, "assay gate: %v\n", err)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ronei-kunkel/assay/internal/contract"
 )
@@ -40,6 +41,14 @@ func (a *app) cmdNext(args []string) int {
 		return ExitUsage
 	}
 	if none {
+		if ws, wsErr := a.loadWorkspace(); wsErr == nil && ws != nil {
+			var ids []string
+			for _, m := range ws.Modules {
+				ids = append(ids, m.ID)
+			}
+			fmt.Fprintf(a.err, "assay next: in a workspace, pass a contract path; modules: %s\n", strings.Join(ids, ", "))
+			return ExitFindings
+		}
 		return a.printNext(nextResult{
 			State:   "none",
 			Summary: "no contract in the registry",
@@ -49,6 +58,10 @@ func (a *app) cmdNext(args []string) int {
 				Reason:  "a change starts with a declaration, never with code",
 			}},
 		}, *asJSON)
+	}
+
+	if sub := a.appForPath(path); sub != nil {
+		return sub.cmdNext(args)
 	}
 
 	c, err := contract.Load(path)

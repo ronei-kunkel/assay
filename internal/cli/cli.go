@@ -12,6 +12,7 @@ import (
 	"github.com/ronei-kunkel/assay/internal/config"
 	"github.com/ronei-kunkel/assay/internal/lang"
 	"github.com/ronei-kunkel/assay/internal/version"
+	"github.com/ronei-kunkel/assay/internal/workspace"
 )
 
 // Exit codes.
@@ -96,6 +97,8 @@ func Run(args []string, out, errOut io.Writer) int {
 		return a.cmdContracts(args[1:])
 	case "instructions":
 		return a.cmdInstructions(args[1:])
+	case "workspace":
+		return a.cmdWorkspace(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay: unknown command %q\n\n", args[0])
 		a.usage(a.err)
@@ -241,7 +244,7 @@ func findRoot(start string) (string, error) {
 		return "", err
 	}
 	for {
-		for _, marker := range []string{".assay", "go.mod", ".git"} {
+		for _, marker := range []string{".assay", workspace.File, "go.mod", ".git"} {
 			if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
 				return dir, nil
 			}

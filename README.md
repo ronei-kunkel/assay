@@ -339,6 +339,31 @@ TypeScript coverage comes from the runner's istanbul report and mutation from a
 textual scanner that skips strings and comments; mutants run in a temporary copy,
 never in the working tree. See `docs/typescript.md`.
 
+### Workspaces
+
+A repository with more than one language module declares them explicitly:
+
+```yaml
+# assay.workspace.yaml
+modules:
+  - id: backend
+    root: backend
+    language: go
+  - id: frontend
+    root: frontend
+    language: typescript
+```
+
+`assay workspace init` discovers the module roots and scaffolds `.assay/` +
+`changes/` in each. Every module is a full assay root, with its own contracts,
+policy and evidence; commands at the workspace root run per module and **fail if
+any module fails**. A change that spans modules needs one contract per module,
+and the workspace gate ANDs them.
+
+A non-documentation file outside every module (a root `Makefile`, CI, compose)
+implicates all of them: each runs its full suite and needs a contract. Expensive
+on purpose — nothing is left unowned. See `docs/workspace.md`.
+
 ## Commands
 
 | Command | Purpose |
@@ -358,6 +383,7 @@ never in the working tree. See `docs/typescript.md`.
 | `assay verify` | Run the tier policy and write a hash-bound evidence bundle |
 | `assay gate` | Judge approved contracts against their evidence |
 | `assay evidence verify` | Recompute a bundle's digest and bindings |
+| `assay workspace init` | Discover module roots and scaffold each one |
 | `assay base` | Merge-base with the default branch — the one definition of "this change" |
 | `assay test` | Run the selected tests for the contract that authorises the change |
 | `assay contracts` | List contracts, optionally filtered by state |
@@ -433,8 +459,9 @@ along with adapters for other languages.
 | M7 — required contract, `base`, `test`, hooks, harness pack | done |
 | M8 — TypeScript adapter: graph, bindings, execution | done |
 | M9 — TypeScript coverage and mutation | done |
+| M10 — workspace of module roots, one contract per module | done |
 
-Beyond M9: cryptographic signatures (sigstore), and adapters for more languages.
+Beyond M10: cryptographic signatures (sigstore), and adapters for more languages.
 The protocol is language-agnostic; only the graph, runner and mutator adapters
 are not.
 
