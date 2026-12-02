@@ -99,6 +99,10 @@ func Run(args []string, out, errOut io.Writer) int {
 		return a.cmdInstructions(args[1:])
 	case "workspace":
 		return a.cmdWorkspace(args[1:])
+	case "mcp":
+		return a.cmdMCP(args[1:])
+	case "skill":
+		return a.cmdSkill(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay: unknown command %q\n\n", args[0])
 		a.usage(a.err)

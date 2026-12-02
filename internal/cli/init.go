@@ -19,6 +19,7 @@ func (a *app) cmdInit(args []string) int {
 	contractsDir := fs.String("contracts", contract.DefaultContractsDir, "directory that accumulates contracts")
 	force := fs.Bool("force", false, "overwrite existing files")
 	hooks := fs.Bool("hooks", false, "install the pre-push hook")
+	agentName := fs.String("agent", "", "install the agent skill: opencode|claude|cursor|agents")
 	var langs stringList
 	fs.Var(&langs, "lang", "language to enable (repeatable); auto-detected when omitted")
 	if err := parseArgs(fs, args); err != nil {
@@ -52,6 +53,12 @@ func (a *app) cmdInit(args []string) int {
 	} else {
 		fmt.Fprintf(a.out, "\nlanguages: none detected (set binding.scanners in %s)\n", config.File)
 	}
+	if *agentName != "" {
+		if code := a.installAgentSkill(*agentName, *force); code != ExitOK {
+			return code
+		}
+	}
+
 	if *hooks {
 		hookPath, err := a.installPrePush()
 		if err != nil {

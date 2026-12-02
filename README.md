@@ -304,6 +304,23 @@ even when the harness tries. Prompts are advisory; this is enforcement.
 With no contract, `next` answers `contract:new`: a change starts with a
 declaration, never with code.
 
+### Agents
+
+Two integrations, neither of which replaces enforcement:
+
+```sh
+assay init --agent opencode    # or claude, cursor, agents
+assay mcp                      # MCP server over stdio
+```
+
+The **skill** makes the workflow discoverable: the harness advertises it when a
+repository has `.assay/`, and the agent learns to ask `next`. The **MCP server**
+exposes `next`, `validate`, `select`, `test`, `contracts` and `gate` as native
+tools. There is deliberately no tool for `approve`, `decide`, `state`, `waive` or
+`verify` — an agent that cannot call them cannot skip the human step.
+
+See `docs/agent.md` for the per-harness paths and configuration.
+
 The CI check is the backstop: whatever the harness did, `.github/workflows/assay.yml`
 re-runs validation and the gate on the committed tree.
 
@@ -390,6 +407,8 @@ on purpose — nothing is left unowned. See `docs/workspace.md`.
 | `assay graph refresh` | Record runtime edges (which tests executed which packages) |
 | `assay next` | The next legal action, with a ready-to-run command |
 | `assay instructions` | The harness pack: rules and loop, embedded in the binary |
+| `assay skill` | The discoverable harness skill, per harness |
+| `assay mcp` | MCP server exposing the read side of the workflow |
 | `assay schema` | Print the JSON Schema |
 
 Exit codes: `0` ok, `1` findings, `2` usage error.
@@ -460,10 +479,11 @@ along with adapters for other languages.
 | M8 — TypeScript adapter: graph, bindings, execution | done |
 | M9 — TypeScript coverage and mutation | done |
 | M10 — workspace of module roots, one contract per module | done |
+| M11 — agent skill and read-only MCP server | done |
 
-Beyond M10: cryptographic signatures (sigstore), and adapters for more languages.
-The protocol is language-agnostic; only the graph, runner and mutator adapters
-are not.
+Beyond M11: cryptographic signatures (sigstore), the 2026-07-28 MCP revision,
+and adapters for more languages. The protocol is language-agnostic; only the
+graph, runner and mutator adapters are not.
 
 ## Development
 

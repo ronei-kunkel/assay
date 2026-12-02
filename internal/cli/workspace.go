@@ -68,6 +68,7 @@ func (a *app) cmdWorkspaceInit(args []string) int {
 	fs.SetOutput(a.err)
 	force := fs.Bool("force", false, "overwrite existing per-module files")
 	hooks := fs.Bool("hooks", false, "install the pre-push hook at the workspace root")
+	agentName := fs.String("agent", "", "install the agent skill: opencode|claude|cursor|agents")
 	if err := parseArgs(fs, args); err != nil {
 		return ExitUsage
 	}
@@ -112,6 +113,12 @@ func (a *app) cmdWorkspaceInit(args []string) int {
 		fmt.Fprintf(a.out, "  %-16s %-14s %s\n", m.ID, m.Language, m.Root)
 	}
 	fmt.Fprintf(a.out, "\n  created  %s\n", workspace.File)
+
+	if *agentName != "" {
+		if code := a.installAgentSkill(*agentName, *force); code != ExitOK {
+			return code
+		}
+	}
 
 	if *hooks {
 		hookPath, err := a.installPrePush()

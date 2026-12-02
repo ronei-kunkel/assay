@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0011-assay-agent-surface
+title: "Skill discoverable and an MCP server that cannot approve anything"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [governance, security]
+intent:
+  problem: >-
+    A imposição existe, mas o agente só a encontra se o humano mandar. Sem uma
+    skill discoverable e sem ferramentas nativas, cada harness precisa colar o
+    prompt e chamar a CLI por shell — e um agente que não sabe do workflow não o
+    segue.
+  expected_behavior:
+    - "Uma skill com descrição de gatilho é instalada em .opencode, .claude, .agents ou .cursor, e o arquivo commitado nunca diverge do binário."
+    - "`assay mcp` fala JSON-RPC 2.0 sobre stdio e anuncia as ferramentas de leitura do workflow."
+    - "Nenhuma ferramenta MCP aprova, decide, avança estado ou emite evidência; o agente não tem botão para pular a revisão."
+    - "Ferramentas devolvem o mesmo JSON da CLI e marcam falha de comando como isError."
+    - "O handshake negocia uma revisão clássica suportada e recusa `server/discover` para o cliente cair no legado."
+  non_goals:
+    - "Não implementa a revisão 2026-07-28 do protocolo."
+    - "Não implementa transporte HTTP nem OAuth."
+    - "Não expõe verify/approve/decide/state/waive."
+surfaces:
+  components: [agent, mcp, cli]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "O servidor MCP expõe apenas o lado de leitura: nenhuma ferramenta aprova, decide, avança estado ou emite evidência."
+    rationale: "Um agente com tool de approve pula a única etapa que exige humano."
+  - id: I2
+    criticality: must
+    statement: "O handshake negocia uma revisão suportada e recusa `server/discover` explicitamente."
+    rationale: "Cliente novo precisa cair no handshake clássico rápido, não esperar timeout."
+  - id: I3
+    criticality: must
+    statement: "Toda ferramenta devolve o mesmo JSON da CLI, e falha de comando vira isError, nunca sucesso."
+    rationale: "Duas verdades sobre o mesmo estado é como o agente passa a acreditar em si mesmo."
+  - id: I4
+    criticality: must
+    statement: "A skill é instalada no caminho do harness e nunca sobrescreve arquivo que não é dela sem --force."
+    rationale: "Instalador que apaga configuração alheia não é instalado duas vezes."
+  - id: I5
+    criticality: should
+    statement: "O arquivo de skill commitado não diverge do binário."
+    rationale: "Skill que envelhece separada do código vira ficção."
+obligations:
+  - id: M11-O1
+    invariant: I2
+    level: unit
+    scenario: "initialize ecoa uma revisão suportada, anuncia tools e instructions; tools/list lista next, validate, select, test, contracts e gate; server/discover e método desconhecido retornam -32601; notificação não é respondida."
+  - id: M11-O2
+    invariant: I3
+    level: unit
+    scenario: "tools/call next devolve o stdout da CLI sem isError; exit 1 vira isError com stderr no texto; argumento começando com '-' é rejeitado com -32602."
+  - id: M11-O3
+    invariant: I1
+    level: unit
+    scenario: "tools/list não contém approve, decide, raise, state, waive nem verify."
+  - id: M11-O4
+    invariant: I4
+    level: unit
+    scenario: "Install escreve .opencode/skills/assay/SKILL.md idêntico ao embutido, é idempotente, recusa arquivo estrangeiro sem --force, instala o .mdc do Cursor e o snippet MCP descreve servidor local."
+  - id: M11-O5
+    invariant: I5
+    level: integration
+    scenario: "`init --agent opencode` num repo novo instala a skill e imprime o snippet; a skill commitada neste repositório é byte-idêntica à do binário."

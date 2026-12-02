@@ -1,0 +1,18 @@
+---
+description: Assay change workflow — declare before coding, bind tests to obligations, run only the selected tests.
+globs:
+alwaysApply: false
+---
+
+<!-- assay-managed skill: regenerate with `assay skill --harness cursor --force` -->
+
+# Assay
+
+A change is declared before it is implemented.
+
+1. Run `assay next --json` before anything else.
+2. Never write code before the contract is `approved`.
+3. Every obligation needs a test annotated `// assay:obligation O1`.
+4. Product ambiguity goes to a human; evidence gaps are closed with a test.
+
+Full rules: `assay instructions`.
