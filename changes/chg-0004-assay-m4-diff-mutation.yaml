@@ -1,0 +1,85 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0004-assay-m4-diff-mutation
+title: "Diff-scoped mutation: measure whether the selected tests actually detect faults"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [correctness, release-safety]
+intent:
+  problem: >-
+    Selecionar os testes certos não diz se eles são sensíveis. Um teste que
+    executa a linha sem verificar o efeito passa em tudo e não detecta nada. Sem
+    uma medida, o revisor continua tendo que acreditar na suíte em vez de ver o
+    quanto ela percebe.
+  expected_behavior:
+    - "`assay mutate --base <ref>` gera mutantes apenas nas linhas adicionadas ou modificadas do diff, e nunca em arquivos de teste ou código gerado."
+    - "Cada mutante é aplicado com `go test -overlay`, sem alterar nenhum arquivo rastreado."
+    - "O relatório separa morto, sobrevivente, timeout e inválido, e lista cada sobrevivente com arquivo, linha e operador."
+    - "O score é killed / (killed + survived + timeout); mutantes que não compilam ficam fora da conta."
+    - "Suíte base vermelha aborta a medição em vez de produzir um score falso."
+    - "O custo é limitado por caps explícitos e o relatório declara quando o limite cortou a amostra."
+  non_goals:
+    - "Não executa mutação em arquivos de teste nem em código gerado."
+    - "Não persiste a evidência no contrato nem assina o bundle (M5)."
+    - "Não substitui a suíte completa no CI; mede sensibilidade nas linhas alteradas."
+surfaces:
+  components: [mutation, cli]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "Mutantes são gerados apenas em linhas alteradas pelo changeset, e nunca em código gerado."
+    rationale: "Mutar código que a mudança não tocou mede o repositório, não o changeset."
+  - id: I2
+    criticality: must
+    statement: "A execução de um mutante não modifica a árvore de trabalho."
+    rationale: "Uma ferramenta de medição que altera o código medido não é confiável."
+  - id: I3
+    criticality: must
+    statement: "O resultado distingue morto, sobrevivente, timeout e inválido, e todo sobrevivente é listado com localização e operador."
+    rationale: "Um número agregado sem os sobreviventes não é acionável."
+  - id: I4
+    criticality: should
+    statement: "A pontuação é calculada apenas sobre mutantes válidos; código que não compila nunca infla o score."
+    rationale: "Compilar mal não é evidência de que os testes detectam falhas."
+  - id: I5
+    criticality: should
+    statement: "O custo é limitado por caps explícitos e o relatório declara quando o limite cortou a amostra."
+    rationale: "Um score sobre uma amostra truncada sem aviso é enganoso."
+  - id: I6
+    criticality: must
+    statement: "Uma suíte base vermelha aborta a medição em vez de produzir um score falso."
+    rationale: "Com a base vermelha todo mutante parece morto, o que inverteria o significado do número."
+obligations:
+  - id: M4-O1
+    invariant: I1
+    level: unit
+    scenario: "Escopo de uma linha produz exatamente o mutante daquela linha; o escopo completo inclui binário, bool, literal e deleção de statement; arquivo gerado não produz mutante; hunks de diff delimitam as linhas do lado novo."
+  - id: M4-O2
+    invariant: I2
+    level: integration
+    scenario: "Rodando mutation num módulo git real, `git status --porcelain` é idêntico antes e depois da execução."
+  - id: M4-O3
+    invariant: I3
+    level: unit
+    scenario: "Sucesso vira survived; falha de teste vira killed; `[build failed]` vira invalid; estouro de tempo vira timeout."
+  - id: M4-O4
+    invariant: I3
+    level: unit
+    scenario: "O relatório lista apenas sobreviventes, ordenados por arquivo e linha, com operador e localização."
+  - id: M4-O5
+    invariant: I4
+    level: unit
+    scenario: "Dois mortos e um inválido dão score 1.0 e valid 2; um timeout conta contra o score."
+  - id: M4-O6
+    invariant: I5
+    level: integration
+    scenario: "Com --max-mutants 1, o relatório declara truncated, mantém o total gerado e executa exatamente um mutante."
+  - id: M4-O7
+    invariant: I6
+    level: integration
+    scenario: "Com um teste já falhando na base, `assay mutate` recusa com mensagem nomeando o baseline."

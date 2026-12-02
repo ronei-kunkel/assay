@@ -58,6 +58,8 @@ func Run(args []string, out, errOut io.Writer) int {
 		return a.cmdContract(args[1:])
 	case "select":
 		return a.cmdSelect(args[1:])
+	case "mutate":
+		return a.cmdMutate(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay: unknown command %q\n\n", args[0])
 		a.usage(a.err)
@@ -138,6 +140,12 @@ impact:
   assay select [--base <ref>] [--json|--md|--run-regex] [--dir <module>]
       fail-closed test selection: anything the graph cannot account for widens
       the selection to the whole module suite
+
+evidence:
+  assay mutate [--base <ref>] [--max-mutants N] [--timeout 60s]
+               [--fail-under 0.9] [--json|--md]
+      inject faults on the changed lines and measure whether the selected tests
+      notice; mutants are applied with go test -overlay, never to the worktree
 
   assay schema [--out <path>]
   assay version

@@ -172,6 +172,50 @@ side effects or config-driven wiring are invisible, so a change can be attribute
 too narrowly. Coverage-based dynamic edges are the next step; until then, treat
 the selection as a lower bound that a full-suite run in CI still backstops.
 
+## Measuring the tests
+
+Selecting says *what* to run. Mutation says whether running it proves anything.
+
+```text
+$ assay mutate --base origin/main
+
+mutation · base origin/main · 2 package(s)
+
+  killed    23
+  survived  2
+  timeout   0
+  invalid   1
+  score     92.0% (23/25)
+
+survivors
+  ! internal/pricing/pricing.go:42  * → /
+  ! internal/pricing/pricing.go:42  2 → 0
+```
+
+Faults are injected **only on the lines the changeset touched**, one at a time,
+and the tests selected for that changeset are run against each one:
+
+| Operator | Injected fault |
+|---|---|
+| `== ↔ !=`, `< ↔ <=`, `> ↔ >=` | boundary and equality faults |
+| `+ ↔ -`, `* ↔ /`, `% → /` | arithmetic faults |
+| `&& ↔ ||`, `& ↔ \|`, `<< ↔ >>` | logical faults |
+| `!x → x` | dropped negation |
+| literal → `0` or `""`, `true ↔ false` | constant faults |
+| statement → deleted | dropped side effect |
+
+Mutants are applied with `go test -overlay`. Nothing is written to your working
+tree — verified in the test suite by comparing `git status --porcelain` before and
+after a run.
+
+The score is `killed / (killed + survived + timeout)`. Mutants that do not
+compile are reported as `invalid` and excluded: a compile error is not evidence
+that the tests detect faults. A timeout counts *against* the score. A red baseline
+aborts the run instead of producing a number that would mean the opposite.
+
+`--fail-under 0.9` turns the measurement into a check; `--max-mutants` and
+`--timeout` bound the cost, and a truncated sample is declared in the report.
+
 ## Commands
 
 | Command | Purpose |
@@ -187,6 +231,7 @@ the selection as a lower bound that a full-suite run in CI still backstops.
 | `assay contract approve` | The human signs the semantic digest |
 | `assay contract state --to` | Guarded lifecycle transitions |
 | `assay select` | Fail-closed test selection from the package graph |
+| `assay mutate` | Diff-scoped mutation score for the changed lines |
 | `assay schema` | Print the JSON Schema |
 
 Exit codes: `0` ok, `1` findings, `2` usage error.
@@ -229,11 +274,14 @@ narrower and checkable:
    timestamps.
 7. **Selection fails closed.** A change the impact graph cannot account for widens
    to the whole module suite. Nothing is skipped silently.
+8. **Sensitivity is measured, not assumed.** Mutation faults are injected on the
+   changed lines and the selected tests are checked for noticing them. The result
+   is a number with a list of survivors, not a claim.
 
-What is still ahead (tracked in the roadmap): coverage-based dynamic edges,
-diff-scoped mutation testing, recorded obligations and signed evidence bundles.
-Until those land, `assay` validates, approves, diffs and selects — it does not yet
-prove that the selected tests are sufficient.
+What is still ahead (tracked in the roadmap): recording the evidence in the
+contract, tier policy, signed bundles and the CI gate. Until those land, `assay`
+validates, approves, diffs, selects and measures — the numbers are real, but they
+are not yet bound to the tree under review.
 
 ## Roadmap
 
@@ -242,9 +290,9 @@ prove that the selected tests are sufficient.
 | M1 — contract, validation, digest, bindings, delta | done |
 | M2 — cooperative approval, decision queue, state machine | done |
 | M3 — impact graph and fail-closed test selection | done |
-| M4 — diff-scoped mutation testing | next |
-| M5 — hash-bound evidence, tier policy, gate | planned |
-| M6 — coverage edges, CI gate, `next --json` | planned |
+| M4 — diff-scoped mutation testing | done |
+| M5 — evidence bundle, tier policy, contract gate | next |
+| M6 — coverage edges, `next --json`, CI gate | planned |
 
 ## Development
 

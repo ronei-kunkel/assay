@@ -12,6 +12,7 @@ import (
 	"github.com/ronei-kunkel/assay/internal/cli"
 	"github.com/ronei-kunkel/assay/internal/contract"
 	"github.com/ronei-kunkel/assay/internal/impact"
+	"github.com/ronei-kunkel/assay/internal/mutation"
 )
 
 func repoRoot(t *testing.T) string {
@@ -390,5 +391,128 @@ func TestSelectEndToEnd(t *testing.T) {
 	}
 	if !rep.Widened || len(rep.Selected) != 4 {
 		t.Fatalf("untracked Makefile did not widen: widened=%v selected=%d", rep.Widened, len(rep.Selected))
+	}
+}
+func gitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
+}
+
+func mutationRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	write := writeTree(t, dir)
+	write("go.mod", "module example.com/m\n\ngo 1.26\n")
+	write("money/money.go", "package money\n\nfunc Add(a, b int) int { return a + b }\n")
+	write("money/money_test.go", "package money\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 3) != 5 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n")
+	gitDo(t, dir, "init", "-q", "-b", "main")
+	gitDo(t, dir, "add", "-A")
+	gitDo(t, dir, "commit", "-q", "-m", "base")
+	return dir
+}
+
+// assay:obligation M4-O2, M4-O6
+func TestMutationEndToEnd(t *testing.T) {
+	dir := mutationRepo(t)
+	write := writeTree(t, dir)
+
+	write("money/money.go", `package money
+
+func Add(a, b int) int { return a + b }
+
+func Scale(x int) int { return x * 2 }
+
+func Untested(x int) int { return x * 3 }
+`)
+	write("money/money_test.go", `package money
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	if Add(2, 3) != 5 {
+		t.Fatal("bad")
+	}
+}
+
+func TestScale(t *testing.T) {
+	if Scale(3) != 6 {
+		t.Fatal("bad")
+	}
+}
+`)
+
+	before := gitOutput(t, dir, "status", "--porcelain")
+
+	code, out, errOut := run(t, dir, "mutate", "--base", "HEAD", "--json")
+	if code != 0 {
+		t.Fatalf("mutate failed (%d):\n%s\n%s", code, out, errOut)
+	}
+	var rep mutation.Report
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("mutate output is not JSON: %v\n%s", err, out)
+	}
+
+	// Only the added lines are mutated: the unchanged Add body is not in scope.
+	if rep.Generated != 4 {
+		t.Fatalf("generated %d mutants, want 4: %+v", rep.Generated, rep.Results)
+	}
+	if rep.Killed != 2 || rep.Survived != 2 {
+		t.Fatalf("killed=%d survived=%d, want 2/2: %+v", rep.Killed, rep.Survived, rep.Results)
+	}
+	if rep.Score != 0.5 {
+		t.Fatalf("score %v, want 0.5", rep.Score)
+	}
+
+	var survivorOps []string
+	for _, s := range rep.Survivors() {
+		survivorOps = append(survivorOps, s.Mutant.File+" "+s.Mutant.Operator)
+	}
+	joined := strings.Join(survivorOps, "|")
+	if !strings.Contains(joined, "money/money.go * → /") {
+		t.Fatalf("survivor list is incomplete: %v", survivorOps)
+	}
+
+	// The overlay must never touch the working tree.
+	if after := gitOutput(t, dir, "status", "--porcelain"); after != before {
+		t.Fatalf("mutation dirtied the worktree:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+
+	// The cap must be declared, not silently applied.
+	code, out, _ = run(t, dir, "mutate", "--base", "HEAD", "--json", "--max-mutants", "1")
+	if code != 0 {
+		t.Fatalf("capped mutate failed (%d):\n%s", code, out)
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Truncated || rep.Generated != 4 || len(rep.Results) != 1 {
+		t.Fatalf("cap not reported: truncated=%v generated=%d results=%d",
+			rep.Truncated, rep.Generated, len(rep.Results))
+	}
+}
+
+// assay:obligation M4-O7
+func TestBaselineFailureAbortsMutation(t *testing.T) {
+	dir := t.TempDir()
+	write := writeTree(t, dir)
+	write("go.mod", "module example.com/m\n\ngo 1.26\n")
+	write("money/money.go", "package money\n\nfunc Add(a, b int) int { return a + b }\n")
+	write("money/money_test.go", "package money\n\nimport \"testing\"\n\nfunc TestRed(t *testing.T) { t.Fatal(\"already broken\") }\n")
+	gitDo(t, dir, "init", "-q", "-b", "main")
+	gitDo(t, dir, "add", "-A")
+	gitDo(t, dir, "commit", "-q", "-m", "base")
+
+	write("money/money.go", "package money\n\nfunc Add(a, b int) int { return a + b }\n\nfunc Scale(x int) int { return x * 2 }\n")
+
+	code, out, errOut := run(t, dir, "mutate", "--base", "HEAD")
+	if code != cli.ExitFindings {
+		t.Fatalf("a red baseline must abort, exit %d:\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "baseline") {
+		t.Fatalf("refusal did not name the baseline:\n%s", errOut)
 	}
 }
