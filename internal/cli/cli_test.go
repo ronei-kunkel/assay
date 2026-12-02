@@ -2,13 +2,16 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ronei-kunkel/assay/internal/cli"
 	"github.com/ronei-kunkel/assay/internal/contract"
+	"github.com/ronei-kunkel/assay/internal/impact"
 )
 
 func repoRoot(t *testing.T) string {
@@ -288,5 +291,104 @@ func TestCooperativeApprovalFlow(t *testing.T) {
 	code, out, _ = run(t, dir, "contract", "validate", "changes/chg-flow.yaml")
 	if code != cli.ExitFindings || !strings.Contains(out, "E_APPROVAL_STALE") {
 		t.Fatalf("editing intent did not invalidate the signature (exit %d):\n%s", code, out)
+	}
+}
+
+func gitDo(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func writeTree(t *testing.T, dir string) func(rel, body string) {
+	t.Helper()
+	return func(rel, body string) {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// assay:obligation M3-O5
+func TestSelectEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	write := writeTree(t, dir)
+
+	write("go.mod", "module example.com/m\n\ngo 1.26\n")
+	write("money/money.go", "package money\n\nfunc Add(a, b int) int { return a + b }\n")
+	write("money/money_test.go", "package money\n\nimport \"testing\"\n\nfunc TestMoney(t *testing.T) {}\n")
+	write("refund/refund.go", "package refund\n\nimport \"example.com/m/money\"\n\nfunc Refund() int { return money.Add(1, 1) }\n")
+	write("refund/refund_test.go", "package refund\n\nimport \"testing\"\n\nfunc TestRefund(t *testing.T) {}\n")
+	write("api/api.go", "package api\n\nimport \"example.com/m/refund\"\n\nfunc API() int { return refund.Refund() }\n")
+	write("api/api_test.go", "package api\n\nimport \"testing\"\n\nfunc TestAPI(t *testing.T) {}\n")
+	write("util/util.go", "package util\n\nfunc Noop() {}\n")
+	write("util/util_test.go", "package util\n\nimport \"testing\"\n\nfunc TestUtil(t *testing.T) {}\n")
+
+	gitDo(t, dir, "init", "-q", "-b", "main")
+	gitDo(t, dir, "add", "-A")
+	gitDo(t, dir, "commit", "-q", "-m", "base")
+
+	write("money/money.go", "package money\n\nfunc Add(a, b int) int { return a + b }\n\nfunc Half(x int) int { return x / 2 }\n")
+
+	code, out, errOut := run(t, dir, "select", "--base", "HEAD", "--json")
+	if code != 0 {
+		t.Fatalf("select failed (%d):\n%s\n%s", code, out, errOut)
+	}
+	var rep impact.Report
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("select output is not JSON: %v\n%s", err, out)
+	}
+
+	if rep.Widened {
+		t.Fatalf("unexpected widening: %v", rep.WidenReasons)
+	}
+	if len(rep.ChangedPackages) != 1 || rep.ChangedPackages[0] != "example.com/m/money" {
+		t.Fatalf("changed packages: %v", rep.ChangedPackages)
+	}
+	var selected, skipped []string
+	for _, s := range rep.Selected {
+		selected = append(selected, s.Package)
+	}
+	for _, s := range rep.Skipped {
+		skipped = append(skipped, s.Package)
+	}
+	if strings.Join(selected, ",") != "example.com/m/api,example.com/m/money,example.com/m/refund" {
+		t.Fatalf("selected: %v", selected)
+	}
+	if strings.Join(skipped, ",") != "example.com/m/util" {
+		t.Fatalf("skipped: %v", skipped)
+	}
+	if rep.TestCount() != 3 {
+		t.Fatalf("test count: %d", rep.TestCount())
+	}
+
+	_, regexOut, _ := run(t, dir, "select", "--base", "HEAD", "--run-regex")
+	for _, want := range []string{"TestMoney", "TestRefund", "TestAPI"} {
+		if !strings.Contains(regexOut, want) {
+			t.Fatalf("run regex is missing %s: %s", want, regexOut)
+		}
+	}
+
+	// A file the graph cannot attribute must widen to the full suite.
+	write("Makefile", "all:\n\t@true\n")
+	code, out, _ = run(t, dir, "select", "--base", "HEAD", "--json")
+	if code != 0 {
+		t.Fatalf("select with an untracked file failed (%d):\n%s", code, out)
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Widened || len(rep.Selected) != 4 {
+		t.Fatalf("untracked Makefile did not widen: widened=%v selected=%d", rep.Widened, len(rep.Selected))
 	}
 }

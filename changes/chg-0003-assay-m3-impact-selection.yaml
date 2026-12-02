@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=../.assay/schema.json
+apiVersion: assay.dev/v1alpha1
+kind: ChangeContract
+id: chg-0003-assay-m3-impact-selection
+title: "Fail-closed test selection from the Go package graph"
+state: draft
+meta:
+  created_at: 2026-12-02T00:00:00Z
+  author: Ronei Kunkel
+risk:
+  tier: medium
+  dimensions: [correctness, release-safety]
+intent:
+  problem: >-
+    Rodar a suíte inteira a cada mudança é caro; rodar um subconjunto escolhido
+    por heurística é perigoso. Falta um mecanismo que reduza o escopo sem nunca
+    reduzir a segurança: se o grafo não explica a mudança, a resposta tem que
+    ser a suíte inteira, não um palpite.
+  expected_behavior:
+    - "Mudar um arquivo dentro de um pacote seleciona esse pacote e todos os pacotes que transitivamente o importam e têm testes."
+    - "Arquivo não atribuível a um pacote, mudança em go.mod/go.sum ou remoção de pacote ampliam a seleção para toda a suíte do módulo, com o motivo declarado."
+    - "Cada pacote selecionado automaticamente traz o caminho de arestas que o alcança, legível como `a → b → c`."
+    - "Pacote alterado sem testes aparece explicitamente no relatório."
+    - "A saída é determinística e pode ser consumida por script (`--json`, `--run-regex`)."
+  non_goals:
+    - "Não executa os testes; apenas decide quais devem rodar (execução é M4/M5)."
+    - "Não cobre dependências dinâmicas (reflection, init, wiring por config) — isso entra com arestas de cobertura."
+    - "Não suporta outras linguagens além de Go neste marco."
+surfaces:
+  components: [impact, cli]
+invariants:
+  - id: I1
+    criticality: must
+    statement: "Mudar um arquivo dentro de um pacote seleciona esse pacote e todo importador transitivo com testes, e nada além disso."
+    rationale: "Selecionar de menos esconde regressão; selecionar de mais apenas custa tempo."
+  - id: I2
+    criticality: must
+    statement: "Nenhuma seleção é menor do que o seguro: toda entrada não atribuível amplia para a suíte inteira do módulo."
+    rationale: "Um palpite silencioso é pior do que uma suíte completa."
+  - id: I3
+    criticality: must
+    statement: "Toda seleção automática expõe o caminho de arestas que a justifica."
+    rationale: "Sem o porquê, o revisor não pode discordar da seleção."
+  - id: I4
+    criticality: should
+    statement: "O relatório é determinístico e legível sem abrir o código."
+    rationale: "É o artefato que substitui a pergunta 'quais testes rodaram?'."
+  - id: I5
+    criticality: should
+    statement: "Um pacote alterado sem testes é reportado, nunca omitido."
+    rationale: "Código sem teste é exatamente onde a confiança precisa ser explícita."
+obligations:
+  - id: M3-O1
+    invariant: I1
+    level: unit
+    scenario: "Grafo money ← refund ← api com util independente: mudar money seleciona money, refund e api, e pula util."
+  - id: M3-O2
+    invariant: I2
+    level: unit
+    scenario: "Arquivo fora de qualquer pacote (Makefile) amplia para a suíte inteira com motivo nomeando o arquivo; README.md e changes/ não ampliam."
+  - id: M3-O3
+    invariant: I2
+    level: unit
+    scenario: "Mudança em go.mod amplia para a suíte inteira."
+  - id: M3-O4
+    invariant: I3
+    level: unit
+    scenario: "O pacote api, alcançado por money, declara o caminho money → refund → api; o pacote alterado direto declara `changed` sem caminho."
+  - id: M3-O5
+    invariant: I4
+    level: integration
+    scenario: "Num módulo real com git, mudar money seleciona exatamente api, money e refund via `--json`, e o `--run-regex` cobre só os testes selecionados."
+  - id: M3-O6
+    invariant: I5
+    level: unit
+    scenario: "Pacote alterado sem arquivos de teste aparece em untested_packages e não em selected."

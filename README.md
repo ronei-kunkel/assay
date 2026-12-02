@@ -133,6 +133,45 @@ Editing through the CLI preserves the file: comments, the `$schema` header and
 key order survive. Contract files are read by humans; the tool does not rewrite
 them into something else.
 
+## Which tests run
+
+Selection comes from the Go package graph, not from a heuristic on filenames.
+
+```text
+test selection · base origin/main · module example.com/shop
+
+changed
+  · money/money.go
+
+selected 3 of 5 test package(s) · 41 test function(s)
+  ✓ example.com/shop/money   changed
+  ✓ example.com/shop/refund  example.com/shop/money → example.com/shop/refund
+  ✓ example.com/shop/api     example.com/shop/money → example.com/shop/refund → example.com/shop/api
+
+skipped (no path to the change)
+  · example.com/shop/util
+  · example.com/shop/report
+```
+
+The rule is **fail-closed**:
+
+| Situation | Result |
+|---|---|
+| file inside a package | that package and every transitive importer with tests |
+| file inside `testdata/` | the nearest ancestor package |
+| `go.mod`, `go.sum`, `go.work` | the whole module suite |
+| file outside any package | the whole module suite, with the reason named |
+| a package deleted entirely | the whole module suite |
+| docs, `changes/`, `.assay/`, `.github/`, images | ignored |
+| changed package with no tests | reported explicitly, never silently dropped |
+
+`--json` for machines, `--md` for a PR body, `--run-regex` for `go test -run`.
+
+The honest limit: the graph is static. Edges created by reflection, `init()`
+side effects or config-driven wiring are invisible, so a change can be attributed
+too narrowly. Coverage-based dynamic edges are the next step; until then, treat
+the selection as a lower bound that a full-suite run in CI still backstops.
+
 ## Commands
 
 | Command | Purpose |
@@ -147,6 +186,7 @@ them into something else.
 | `assay contract ai-attest` | The machine records what it derived and falsified |
 | `assay contract approve` | The human signs the semantic digest |
 | `assay contract state --to` | Guarded lifecycle transitions |
+| `assay select` | Fail-closed test selection from the package graph |
 | `assay schema` | Print the JSON Schema |
 
 Exit codes: `0` ok, `1` findings, `2` usage error.
@@ -187,11 +227,13 @@ narrower and checkable:
 6. **Rubber stamps are visible.** An approval that follows the machine attestation
    faster than the contract can plausibly be read is flagged, using real
    timestamps.
+7. **Selection fails closed.** A change the impact graph cannot account for widens
+   to the whole module suite. Nothing is skipped silently.
 
-What is still ahead (tracked in the roadmap): impact-graph test selection,
-diff-scoped mutation testing, signed evidence bundles, and the state machine that
-blocks implementation before approval. Until those land, `assay` validates,
-approves and diffs declarations — it does not yet gate a merge.
+What is still ahead (tracked in the roadmap): coverage-based dynamic edges,
+diff-scoped mutation testing, recorded obligations and signed evidence bundles.
+Until those land, `assay` validates, approves, diffs and selects — it does not yet
+prove that the selected tests are sufficient.
 
 ## Roadmap
 
@@ -199,10 +241,10 @@ approves and diffs declarations — it does not yet gate a merge.
 |---|---|
 | M1 — contract, validation, digest, bindings, delta | done |
 | M2 — cooperative approval, decision queue, state machine | done |
-| M3 — impact graph and fail-closed test selection | next |
-| M4 — diff-scoped mutation testing | planned |
+| M3 — impact graph and fail-closed test selection | done |
+| M4 — diff-scoped mutation testing | next |
 | M5 — hash-bound evidence, tier policy, gate | planned |
-| M6 — state machine, CI gate, `next --json` | planned |
+| M6 — coverage edges, CI gate, `next --json` | planned |
 
 ## Development
 

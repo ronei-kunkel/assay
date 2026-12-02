@@ -56,6 +56,8 @@ func Run(args []string, out, errOut io.Writer) int {
 		return a.cmdSchema(args[1:])
 	case "contract":
 		return a.cmdContract(args[1:])
+	case "select":
+		return a.cmdSelect(args[1:])
 	default:
 		fmt.Fprintf(a.err, "assay: unknown command %q\n\n", args[0])
 		a.usage(a.err)
@@ -131,6 +133,11 @@ cooperative approval:
   assay contract ai-attest --actor <harness/model@rev> [--attestation text]
   assay contract approve --actor <human> --all-must
   assay contract state --to <state> [--reason text]
+
+impact:
+  assay select [--base <ref>] [--json|--md|--run-regex] [--dir <module>]
+      fail-closed test selection: anything the graph cannot account for widens
+      the selection to the whole module suite
 
   assay schema [--out <path>]
   assay version
